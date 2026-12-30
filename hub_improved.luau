@@ -2881,7 +2881,6 @@ local function follow(obj, x, y, done)
 	if Scrap.ReduceMotion then f.x, f.y = x, y end
 end
 
-local paired
 local ROW_H, PAD = 36, 12
 local index = {}
 Scrap.Index = index
@@ -2914,7 +2913,6 @@ local function row(parent, name, text, order, opt)
 			w = math.floor(w / scale() + 0.5)
 			if w == lastW then return end
 			lastW = w
-			if paired[r] then paired[r]() return end
 			local h = textHeight(l.Text, l.TextSize, nil, w - PAD * 2 - reserve - (opt.indent or 0) - 2)
 			r.Size = UDim2.new(1, 0, 0, math.max(minH, h + 14 + (opt.below or 0)))
 		end
@@ -3014,56 +3012,6 @@ local function switch(parent, on)
 end
 
 local KEY, KEY_H, KEY_P = 0.955, 0.925, 0.9
-local GAP = 6
-paired = setmetatable({}, { __mode = "k" })
-local function lampOf(parent, on, x)
-	local t = new("Frame", { Name = "Switch", Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, x or 20, 0.5, 0), BackgroundTransparency = 1, ZIndex = 2 }, parent)
-	local tr = new("Frame", { Name = "Track", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, ZIndex = 2 }, t)
-	round(tr, "full")
-	local rim = outline(tr, nil, 1.5, 0.68)
-	local size = new("UIScale", {}, tr)
-	local tick
-	local state, blocked, was = on == true, false, on == true
-	local api = { Frame = t }
-	local function draw(instant)
-		local lit = state and not blocked
-		local slow = not instant and W and W.Open and W:Shows(t)
-		if lit and not tick then
-			tick = icon(tr, "check", 11, { Name = "Tick", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageColor3 = C.ink, ImageTransparency = 1, ZIndex = 3 })
-			new("UIScale", { Scale = 0.3 }, tick)
-		end
-		painted[tr] = lit and { BackgroundColor3 = "accent" } or nil
-		local body = { BackgroundColor3 = lit and C.accent or WHITE, BackgroundTransparency = lit and 0 or 1 }
-		local edge = { Transparency = lit and 1 or blocked and 0.88 or 0.68 }
-		if slow then
-			tween(tr, 0.2, body, QUAD); tween(rim, 0.2, edge, QUAD)
-			if tick then tween(tick, 0.16, { ImageTransparency = lit and 0 or 1 }, QUAD); tween(_q.FindFirstChildOfClass(tick, "UIScale"), 0.36, { Scale = lit and 1 or 0.3 }, lit and BACK or nil) end
-			if lit and not was then size.Scale = 0.7; tween(size, 0.42, { Scale = 1 }, BACK) end
-		else
-			for k, v in pairs(body) do tr[k] = v end
-			rim.Transparency = edge.Transparency
-			if tick then tick.ImageTransparency = lit and 0 or 1; _q.FindFirstChildOfClass(tick, "UIScale").Scale = lit and 1 or 0.3 end
-		end
-		was = lit
-	end
-	function api.Set(v, instant) state = v == true; draw(instant) end
-	function api.Hold(v) tween(size, 0.14, { Scale = v and 0.8 or 1 }, QUAD) end
-	function api.Block(v) blocked = v == true; draw() end
-	function api.Deny()
-		task.spawn(function()
-			painted[tr] = nil
-			tween(tr, 0.1, { BackgroundColor3 = C.danger, BackgroundTransparency = 0 }, QUAD)
-			if not Scrap.ReduceMotion then
-				local home = t.Position
-				for _, dx in ipairs({ -4, 4, -3, 2, 0 }) do tween(t, 0.06, { Position = home + UDim2.fromOffset(dx, 0) }, QUAD); task.wait(0.06) end
-			end
-			task.wait(0.25)
-			if t.Parent then draw() end
-		end)
-	end
-	draw(true)
-	return api
-end
 local function ink(f, r, col)
 	if Scrap.ReduceMotion or not (W and W.Open and W:Shows(f)) or _q.FindFirstChild(f, "Ink") then return end
 	local z, s = scale(), f.AbsoluteSize
@@ -3080,95 +3028,25 @@ local function ink(f, r, col)
 	task.delay(0.57, function() clip:Destroy() end)
 end
 Scrap.Ink = ink
-local function pairUp(box)
-	local lay = _q.FindFirstChildOfClass(box, "UIListLayout")
-	if not lay or _q.GetAttribute(box, "Paired") then return end
-	box:SetAttribute("Paired", true)
-	lay.FillDirection, lay.Wraps, lay.Padding = Enum.FillDirection.Horizontal, true, UDim.new(0, GAP)
-	local due = false
-	local function order()
-		due = false
-		if not box.Parent then return end
-		local pd = _q.FindFirstChildOfClass(box, "UIPadding")
-		local w = box.AbsoluteSize.X / scale() - (pd and pd.PaddingLeft.Offset + pd.PaddingRight.Offset or 0)
-		if w < 60 then return end
-		local half = (w - GAP) / 2
-		local kids = {}
-		for i, c in ipairs(_q.GetChildren(box)) do if _q.IsA(c, "GuiObject") then kids[#kids + 1] = { c, c.LayoutOrder, i } end end
-		table.sort(kids, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[3] < b[3] end)
-		local many = 0
-		local wait1
-		local function tall(c, width)
-			local l = _q.FindFirstChild(c, "Label")
-			return l and textHeight(l.Text, l.TextSize, nil, width + l.Size.X.Offset - 2) or 16
-		end
-		local least = W and W.Touch and 46 or 40
-		local function alone(c) c.Size = UDim2.new(1, 0, 0, math.max(least, math.ceil(tall(c, w)) + 18)) end
-		local function close() if wait1 then alone(wait1); wait1 = nil end end
-		for _, k in ipairs(kids) do
-			local c = k[1]
-			if _q.GetAttribute(c, "Key") then
-				if c.Visible then
-					many += 1
-					local h = tall(c, half)
-					if half < 116 or h > c.Label.TextSize * 2.7 then close(); alone(c)
-					elseif wait1 then
-						local both = math.max(least, math.ceil(math.max(h, tall(wait1, half))) + 16)
-						c.Size, wait1.Size = UDim2.new(0.5, -GAP / 2, 0, both), UDim2.new(0.5, -GAP / 2, 0, both)
-						wait1 = nil
-					else wait1 = c end
-				end
-			else close() end
-		end
-		if wait1 and many > 1 and half >= 116 then
-			wait1.Size = UDim2.new(0.5, -GAP / 2, 0, math.max(least, math.ceil(tall(wait1, half)) + 16))
-		else close() end
-	end
-	local function soon() if not due then due = true; task.defer(order) end end
-	local function meet(c)
-		if not _q.IsA(c, "GuiObject") then return end
-		if _q.GetAttribute(c, "Key") then paired[c] = soon end
-		c:GetPropertyChangedSignal("Visible"):Connect(soon)
-	end
-	for _, c in ipairs(_q.GetChildren(box)) do meet(c) end
-	box.ChildAdded:Connect(function(c) meet(c); soon() end)
-	local had
-	box:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		local w = math.floor(box.AbsoluteSize.X / scale() + 0.5)
-		if w ~= had then had = w; soon() end
-	end)
-	order()
-end
-function Scrap.PairUp(top)
-	local seen = {}
-	for _, d in ipairs(_q.GetDescendants(top)) do
-		if _q.GetAttribute(d, "Key") and d.Parent and not seen[d.Parent] then seen[d.Parent] = true; pairUp(d.Parent) end
-	end
-end
-
 function Scrap.Toggle(o)
 	local state, callbacks = o.State, {}
-	local r, l = row(o.Parent, o.Name or "Toggle", o.Text, o.Order, { reserve = o.Pin ~= false and W and W.Touch and 20 or 0, indent = 20 + (o.Indent or 0), plain = o.Indent ~= nil,
-		size = (o.Indent or not (W and W.Touch)) and 12 or nil, color = o.Indent and C.sub or nil })
-	local s = lampOf(r, state, 20 + (o.Indent or 0))
-	local wash, rim
-	if o.Indent == nil then
-		r:SetAttribute("Key", true); r:SetAttribute("Rest", KEY)
-		r.BackgroundTransparency = KEY
-		rim = outline(r, nil, 1, 0.955)
-		wash = paint(new("Frame", { Name = "Lit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, r), "BackgroundColor3", "accent")
-		round(wash, 10)
-	end
+	local r, l = row(o.Parent, o.Name or "Toggle", o.Text, o.Order, { reserve = 40 + 8 + (o.Pin ~= false and 24 or 0),
+		plain = o.Indent ~= nil, indent = o.Indent, size = o.Indent and 12 or nil, color = o.Indent and C.sub or nil })
+	local s = switch(r, state)
 	local function tint(v, slow)
 		if not l then return end
 		local c = v and C.text or C.sub
 		if slow and W and W.Open and W:Shows(r) then tween(l, 0.2, { TextColor3 = c }, QUAD) else l.TextColor3 = c end
 	end
+	local edge
 	local function lit(v, slow)
-		if not wash then return end
-		if v then paint(rim, "Color", "accent") else unpaint(rim, "Color"); rim.Color = WHITE end
-		local a, b2 = { BackgroundTransparency = v and 0.88 or 1 }, { Transparency = v and 0.6 or 0.955 }
-		if slow and W and W.Open and W:Shows(r) then tween(wash, 0.3, a, QUAD); tween(rim, 0.3, b2, QUAD) else wash.BackgroundTransparency, rim.Transparency = a.BackgroundTransparency, b2.Transparency end
+		if o.Indent ~= nil or not l or (not v and not edge) then return end
+		if not edge then
+			edge = paint(new("Frame", { Name = "Lit", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(3, 0), BackgroundTransparency = 0, ZIndex = 2 }, r), "BackgroundColor3", "accent")
+			round(edge, "full")
+		end
+		local size = UDim2.fromOffset(3, v and 16 or 0)
+		if slow and W and W.Open and W:Shows(r) then tween(edge, 0.3, { Size = size }, v and BACK or nil) else edge.Size = size end
 	end
 	tint(state); lit(state)
 	local b = coverButton(r, "TogClickBtn")
@@ -3176,7 +3054,7 @@ function Scrap.Toggle(o)
 	b.MouseButton1Up:Connect(function() s.Hold(false) end)
 	b.MouseLeave:Connect(function() s.Hold(false) end)
 	local function set(v)
-		if v and not state and wash then ink(r, 10) end
+		if v and not state and o.Indent == nil then ink(r, 10) end
 		state = v
 		s.Set(v)
 		tint(v, true); lit(v, true)
@@ -3338,14 +3216,11 @@ end
 
 function Scrap.Check(o)
 	local cur, good = o.State == true, o.Good == true
-	local r, l = row(o.Parent, o.Name or "Check", o.Text, o.Order, { indent = 24, size = not (W and W.Touch) and 12 or nil })
-	r:SetAttribute("Key", true); r:SetAttribute("Rest", KEY)
-	r.BackgroundTransparency = KEY
-	outline(r, nil, 1, 0.955)
-	local chip = new("Frame", { Name = "Mark", Size = UDim2.fromOffset(20, 20), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0, 21, 0.5, 0), BackgroundTransparency = 0.84 }, r)
-	round(chip, 7)
-	local ic = icon(chip, "check", 13, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+	local r, l = row(o.Parent, o.Name or "Check", o.Text, o.Order, { reserve = 34 })
+	local chip = new("Frame", { Name = "Mark", Size = UDim2.fromOffset(24, 24), AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -PAD, 0.5, 0), BackgroundTransparency = 0.84 }, r)
+	round(chip, 8)
+	local ic = icon(chip, "check", 15, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 	local sc = new("UIScale", {}, ic)
 	local function draw(pop)
 		local ok = cur == good
@@ -4862,7 +4737,7 @@ function Scrap.Window(o)
 					local lay = _q.FindFirstChildOfClass(it, "UIListLayout")
 					if lay and _q.IsA(it, "Frame") and not _q.FindFirstChild(it, "BtnInner", true) and lay.FillDirection == Enum.FillDirection.Vertical then lay.Padding = UDim.new(0, 1) end
 					if lay and _q.IsA(it, "Frame") and not it.Name:find("^Trigger") then
-						for _, c in ipairs(_q.GetChildren(it)) do if _q.IsA(c, "GuiObject") and c.Visible then rows += 1; height += _q.GetAttribute(c, "Key") and 23 or 37 end end
+						for _, c in ipairs(_q.GetChildren(it)) do if _q.IsA(c, "GuiObject") and c.Visible then rows += 1; height += 37 end end
 					else height += 38 end
 				end
 				x.Weight = height
@@ -4883,7 +4758,6 @@ function Scrap.Window(o)
 				end
 			end
 		end
-		for _, x in ipairs(t.Sections) do if x.Inner then Scrap.PairUp(x.Inner) end end
 		t.Grouped = true
 		flow(t)
 	end
@@ -5839,7 +5713,7 @@ function Scrap.Window(o)
 	function W:Pin(r, text, api, right)
 		local z = W.Touch and 30 or 24
 		local b = new("TextButton", { Name = "FloatPin", Size = UDim2.fromOffset(z, z), AnchorPoint = Vector2.new(1, 0.5),
-			Position = _q.GetAttribute(r, "Board") and UDim2.fromOffset(z + 4, 19) or UDim2.new(1, -(right or _q.GetAttribute(r, "Key") and (W.Touch and 0 or -2) or 52), 0.5, 0), ZIndex = 9 }, r)
+			Position = _q.GetAttribute(r, "Board") and UDim2.fromOffset(z + 4, 19) or UDim2.new(1, -(right or 52), 0.5, 0), ZIndex = 9 }, r)
 		local rest = W.Touch and 0.55 or 1
 		local ic = icon(b, "pin", 13, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageTransparency = rest, ZIndex = 9 })
 		local fcard, sw
@@ -6214,7 +6088,7 @@ local function picture(file, data)
     return ok2 and drawn or nil
 end
 local Win = Scrap.Window({
-    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.5.1", Tag = "BETA", Plain = true, Parent = pg,
+    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.5.2", Tag = "BETA", Plain = true, Parent = pg,
     Key = Enum.KeyCode.RightControl, Scale = zoomOf(), Touch = _G.ScrapForceTouch,
     Click = function() pcall(ps, sClick) end,
     Load = function()
