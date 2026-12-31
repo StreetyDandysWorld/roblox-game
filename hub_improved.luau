@@ -40,7 +40,7 @@ local function takeOver(_G)
     pcall(function() homes[#homes + 1] = game:GetService("CoreGui") end)
     if gethui then pcall(function() homes[#homes + 1] = gethui() end) end
     for _, home in ipairs(homes) do
-      for _, n in ipairs({ "ScrapsMediocreHub", "ScrapMasteryHub", "ScrapDistract" }) do
+      for _, n in ipairs({ "ScrapsMediocreHub", "ScrapMasteryHub", "ScrapDistract", "ScrapFreeCam" }) do
         pcall(function()
           local g = _q.FindFirstChild(home, n)
           if g then g:Destroy() end
@@ -2469,7 +2469,7 @@ local function regSpawn(fn, ...)
     return th
 end
 do
-    for name in ([[autoEnabled autoVote autoBuy autoSprint autoPanicTp autoUseItems autoWasteHeals autoSquirmEscape autoFixLights autoFreeIchorling autoCollectIchor
+    for name in ([[autoEnabled autoVote autoBuy autoSprint autoPanicTp autoUseItems autoWasteHeals autoSquirmEscape autoFixLights autoFreeIchorling autoCage autoCollectIchor
         autoDodgeTendrils autoGigiClaw autoCollect autoTrickTreat autoPumpkins autoEncounter autoPickupPresents autoPlacePresents autoGiftPresents autoPickupTapeSupply
         autoBuildSnowman autoPickupStarPillows autoStopFloorEnabled autoRunSolo autoRunAllowFriends autoJoinRun autoJoinMatch autoRunSoloLabs autoRunAllowFriendsLabs
         autoJoinRunLabs autoJoinMatchLabs hollowSolo hollowRun autoUseAbility autoUseAbilitySquirm autoUseAbilitySoulvester autoUseAbilityConnie autoUseAbilityTeagan
@@ -2506,7 +2506,7 @@ do
     local store, past = {}, setmetatable({}, { __mode = "k" })
     local behind = {}
     for name in ([[autoEnabled autoPanicTp autoSprint autoEncounter autoSkillcheck instantBarnaby autoUseItems autoWasteHeals
-        fireStop autoFreeIchorling autoCollectIchor autoFixLights autoDodgeTendrils autoSquirmEscape pickupEnabled safeTp autoConnieHide autoGigiClaw autoCollect
+        fireStop autoFreeIchorling autoCage autoCollectIchor autoFixLights autoDodgeTendrils autoSquirmEscape pickupEnabled safeTp autoConnieHide autoGigiClaw autoCollect
         autoTrickTreat autoPumpkins autoPickupPresents autoPlacePresents autoGiftPresents autoPickupTapeSupply autoBuildSnowman autoPickupStarPillows itemAura]]):gmatch("%S+") do
         behind[name], store[name] = true, rawget(S, name)
         rawset(S, name, nil)
@@ -6101,7 +6101,7 @@ local function picture(file, data)
     return ok2 and drawn or nil
 end
 local Win = Scrap.Window({
-    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.5.9", Tag = "BETA", Plain = true, Parent = pg,
+    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.9.0", Tag = "BETA", Plain = true, Parent = pg,
     Key = Enum.KeyCode.RightControl, Scale = zoomOf(), Touch = _G.ScrapForceTouch,
     Click = function() pcall(ps, sClick) end,
     Load = function()
@@ -6123,6 +6123,7 @@ for _, d in ipairs({
     { "Other",    "Filters",  "sliders-horizontal", true,  "What to pick up, buy, vote for and avoid" },
     { "Webhook",  "Webhook",  "webhook",            true,  "Send logs to Discord" },
     { "Library",  "Library",  "star",               false, "Configs shared by other players" },
+    { "Chat",     "Chat",     "send",               false, "Talk with other people who run this hub" },
     { "Extras",   "Other",    "layout-grid",        false, "More scripts, one tap away" },
     { "Settings", "Settings", "settings",           false, "Look, size and saved configs" },
 }) do
@@ -6180,7 +6181,7 @@ The small pin next to a switch puts a copy of that switch on your screen, so you
 Rest the mouse on anything for a moment, or hold a finger on it, to read what it does.
 
 <font color="#F5F0EB"><b>Tabs</b></font>
-Main: farming and automation. Player: speed, fly, anti-AFK. Progress: who hit you, deaths and heals. ESPs: see things through walls. Filters: what to pick up, buy, vote for and avoid. Webhook: Discord logs. Other: more scripts. Settings: size, colour and saved configs.
+Main: farming and automation. Player: speed, fly, anti-AFK. Progress: who hit you, deaths and heals. ESPs: see things through walls. Filters: what to pick up, buy, vote for and avoid. Webhook: Discord logs. Chat: talk with others who run this hub. Other: more scripts. Settings: size, colour and saved configs.
 
 <font color="#F5F0EB"><b>Hide and show</b></font>
 Tap the round picture button or press Right Ctrl (you can pick another key in Settings). Drag the button and the menu anywhere, and pull the bottom right corner to resize it.
@@ -8920,6 +8921,7 @@ withFarm(switch(il, "Auto Buy", "autoBuy", { at = 70, where = "run" }))
 local al = run("Automation", 1.6, "Automation")
 withFarm(switch(al, "Auto fix power boxes", "autoFixLights", { at = 10, where = "run" }), "always")
 withFarm(switch(al, "Auto Free Ichorling", "autoFreeIchorling", { at = 20, where = "run" }), "always")
+withFarm(switch(al, "Auto Cage Twisteds", "autoCage", { at = 25, where = "run" }), "always")
 withFarm(switch(al, "Auto Encounter", "autoEncounter", { at = 30, where = "run", tog = "encounterTog", on = function(v) if not v then S.encounterActive = false end end }), "off")
 withFarm(switch(al, "Auto Sprint", "autoSprint", { at = 40, where = "run", on = function(v)
     if v then return end
@@ -9542,10 +9544,12 @@ do
     Book.number("farmStyle", "Farm Style", function() return S.farmStyle end, function(v) style(math.floor(v + 0.5)) end, 1, 3)
     if S.farmHop == nil then S.farmHop = true end
     if S.farmShort == nil then S.farmShort = true end
+    if S.farmLearn == nil then S.farmLearn = true end
     Book.switch(box, "Hop To The Next Machine", "farmHop", { at = 3 })
     Book.switch(box, "Short Visits", "farmShort", { at = 4 })
-    Book.switch(box, "Finish Nearly Done Machines First", "farmNearly", { at = 5 })
-    Book.slider(box, "Longest Wait (seconds)", 6, "farmPatience", "Longest Wait For A Safe Machine", 3, 40, function() return S.farmPatience or 10 end, function(v) S.farmPatience = v end)
+    Book.switch(box, "Finish Nearly Done Machines First", "farmNearly", { at = 6 })
+    Book.switch(box, "Learn Twisted Habits", "farmLearn", { at = 5 })
+    Book.slider(box, "Longest Wait (seconds)", 7, "farmPatience", "Longest Wait For A Safe Machine", 3, 40, function() return S.farmPatience or 10 end, function(v) S.farmPatience = v end)
 end
 do
     S.farmLast = S.farmLast or {}
@@ -9722,7 +9726,7 @@ do
 end
 ;(function()
 S.X = {
-    treadSmart = true, smartSight = true, stuckGuard = true, farmWalls = true, farmPlan = true, bobDodge = false, dandyCalm = false, dessaBuy = false, glistenSit = false, gourdyFeed = false,
+    treadSmart = true, smartSight = true, stuckGuard = true, farmWalls = true, farmPlan = true, bobDodge = false, distractCam = true, dandyCalm = false, dessaBuy = false, glistenSit = false, gourdyFeed = false,
     abilityFar = false, shellyTarget = "", gingerHeal = false, brushaAuto = false,
     noIchor = false, clearDoor = false, antiLag = false, exWalkStep = 0.2,
     itemColors = true, itemIcons = false, itemNames = false, gauge = false, hearts = false, bags = false,
@@ -9860,7 +9864,7 @@ do
         local af = _q.FindFirstChild(pm, "ToggleList_AutoFarm")
         if af then tog(af, "farmWalls", "Wall Check", 900); tog(af, "farmPlan", "Show Farm Plan", 901) end
         local au = _q.FindFirstChild(pm, "ToggleList_Safety") or _q.FindFirstChild(pm, "ToggleList_Automation")
-        if au then tog(au, "bobDodge", "Auto Dodge (Experimental Bobette)", 11.51) end
+        if au then tog(au, "bobDodge", "Auto Dodge (Experimental Bobette)", 11.51); tog(au, "distractCam", "Free Camera (Auto Distract)", 60.5) end
         local fl = _q.FindFirstChild(Pages.Other, "ToggleList_AutofarmConfig")
         if fl then tog(fl, "treadSmart", "Smart Treadmill Sides", 2); tog(fl, "smartSight", "Smart Sight", 3); tog(fl, "stuckGuard", "Stuck Guard", 4) end
     end
@@ -10536,6 +10540,505 @@ do
         regSpawn(function() while true do task.wait(15); if S.closed then return end; pcall(S.libraryLook) end end)
     end
 end
+do
+    local HOST = "ntfy.sh"
+    local COOL, MAXTEXT, MAXNAME, KEEP = 4, 160, 18, 80
+    S.chatRules = { COOL = COOL, MAXTEXT = MAXTEXT, MAXNAME = MAXNAME }
+    function S.chatClean(t, n)
+        t = tostring(t or ""):gsub("[%c]", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+        if not utf8.len(t) then t = t:gsub("[\128-\255]", "") end
+        local cut = utf8.offset(t, n + 1)
+        return cut and t:sub(1, cut - 1) or t
+    end
+    function S.chatRefuse(t)
+        local low = t:lower()
+        if S.rude and S.rude(t) then return "No swearing in the chat." end
+        if low:find("https?:") or low:find("www%.") or low:find("discord%s*%.?%s*gg") then return "No links in the chat." end
+        for _, e in ipairs({ "com", "net", "org", "gg", "io", "xyz", "me", "ru" }) do if low:find("%w%." .. e .. "%f[%W]") then return "No links in the chat." end end
+        if low:find("%S+@%S+%.%a") or (low:gsub("[%s%-%(%)%.]", "")):find("%d%d%d%d%d%d%d%d") then return "That looks like an address or a phone number. Keep those private." end
+    end
+    function S.chatCore(o)
+        local K = { rooms = { Global = {}, Local = {} }, state = "off", lastSend = -99 }
+        local topics = { Global = "smb-chat-global-v1-7c1e94", Local = "smb-chat-lobby-" .. S.sha256("smb chat " .. tostring(o.job)):sub(1, 24) }
+        local roomOf = { [topics.Global] = "Global", [topics.Local] = "Local" }
+        local known, spoke, pending, turn, newest = {}, {}, {}, 0, nil
+        local sock, heard = nil, 0
+        K.topics = topics
+        local function state(s, text) K.state, K.stateText = s, text; o.onState(s, text) end
+        function K.left() return math.max(0, COOL - (o.clock() - K.lastSend)) end
+        local function add(room, m)
+            local list = K.rooms[room]
+            local at = #list + 1
+            while at > 1 and list[at - 1].at > m.at do at -= 1 end
+            table.insert(list, at, m)
+            if #list > KEEP then table.remove(list, 1) end
+            o.onMessage(room, m, at < #list)
+        end
+        local function take(raw)
+            local ok, e = pcall(o.decode, raw)
+            if not ok or type(e) ~= "table" then return end
+            heard = o.clock()
+            local room = roomOf[e.topic]
+            if e.event ~= "message" or not room or type(e.id) ~= "string" or known[e.id] or type(e.message) ~= "string" or #e.message > 1500 then return end
+            known[e.id] = true
+            local at = tonumber(e.time) or o.now()
+            newest = math.max(newest or 0, at)
+            local fine, m = pcall(o.decode, e.message)
+            if not fine or type(m) ~= "table" or type(m.i) ~= "string" or #m.i > 24 or type(m.t) ~= "string" or type(m.u) ~= "string" then return end
+            if m.i == o.me.id and type(m.n) == "string" and pending[m.n] then
+                local mine = pending[m.n]
+                pending[m.n] = nil
+                if mine.wait then mine.wait = false; o.onMessage(room, mine, true) end
+                return
+            end
+            local text, name = S.chatClean(m.t, MAXTEXT), S.chatClean(m.u, MAXNAME)
+            if text == "" or o.muted[m.i] or S.chatRefuse(text) then return end
+            if spoke[m.i] and math.abs(at - spoke[m.i]) < COOL - 1 then return end
+            spoke[m.i] = at
+            if name == "" or S.rude and S.rude(name) then name = "Somebody" end
+            add(room, { id = m.i, name = name, hue = math.clamp(math.floor(tonumber(m.c) or 1), 1, 8), text = text, at = at, mine = m.i == o.me.id })
+        end
+        K.take = take
+        function K.say(room, text)
+            text = S.chatClean(text, MAXTEXT)
+            if text == "" then return false, "Write something first." end
+            if not K.on then return false, "You are not in the chat." end
+            if K.left() > 0 then return false, ("Please wait %.1f more seconds."):format(K.left()), true end
+            local no = S.chatRefuse(text)
+            if no then return false, no end
+            K.lastSend = o.clock()
+            local n = o.guid():gsub("%W", ""):sub(1, 12)
+            local m = { id = o.me.id, name = o.me.name, hue = o.me.hue, text = text, at = o.now(), mine = true, wait = true }
+            pending[n] = m
+            add(room, m)
+            o.spawn(function()
+                local ok, r = pcall(o.send, { Url = "https://" .. HOST .. "/" .. topics[room], Method = "POST", Headers = { ["Content-Type"] = "text/plain" },
+                    Body = o.encode({ v = 1, i = o.me.id, n = n, u = o.me.name, c = o.me.hue, t = text }) })
+                local code = ok and type(r) == "table" and tonumber(r.StatusCode) or 0
+                if code >= 200 and code < 300 then
+                    if m.wait then m.wait = false; o.onMessage(room, m, true) end
+                else
+                    m.wait, m.failed = false, code == 429 and "Too many messages from your internet today" or "Not sent"
+                    pending[n] = nil
+                    o.onMessage(room, m, true)
+                end
+            end)
+            return true
+        end
+        local function since() return newest and tostring(newest - 1) or "3h" end
+        local path = topics.Global .. "," .. topics.Local
+        local function poll()
+            local ok, r = pcall(o.send, { Url = "https://" .. HOST .. "/" .. path .. "/json?poll=1&since=" .. since(), Method = "GET" })
+            if not ok or type(r) ~= "table" or tonumber(r.StatusCode) ~= 200 then return false end
+            for line in tostring(r.Body or ""):gmatch("[^\r\n]+") do take(line) end
+            return true
+        end
+        local function live(my)
+            local done, got, dead = false, nil, false
+            o.spawn(function()
+                local ok, s = pcall(o.socket, "wss://" .. HOST .. "/" .. path .. "/ws?since=" .. since())
+                if ok and s and (dead or turn ~= my) then pcall(function() s:Close() end) return end
+                got, done = ok and s or nil, true
+            end)
+            local t0 = o.clock()
+            while not done and o.clock() - t0 < 10 do o.wait(0.1) end
+            if not got then dead = true return false end
+            sock, heard = got, o.clock()
+            local open = true
+            local ok = pcall(function()
+                got.OnMessage:Connect(function(t) if turn == my then take(t) end end)
+                got.OnClose:Connect(function() open = false end)
+            end)
+            if not ok then pcall(function() got:Close() end) sock = nil return false end
+            state("live", "Live")
+            while open and turn == my and o.clock() - heard < 130 do o.wait(0.5) end
+            pcall(function() got:Close() end)
+            sock = nil
+            return o.clock() - t0 > 20
+        end
+        function K.start()
+            if K.on then return end
+            if not o.send then state("bad", "No internet") return end
+            K.on = true
+            turn += 1
+            local my = turn
+            state("wait", "Connecting")
+            o.spawn(function()
+                local bad, pause = 0, 3
+                while turn == my do
+                    if o.socket and bad < 2 then
+                        if live(my) then bad, pause = 0, 3 else bad += 1 end
+                        if turn == my then state("wait", "Connecting again") o.wait(pause) pause = math.min(pause * 2, 60) end
+                    else
+                        local ok = poll()
+                        if turn ~= my then break end
+                        if ok then pause = 7; state("slow", "Every 7 s") else pause = math.min(math.max(pause, 7) * 2, 60); state("wait", "No connection") end
+                        o.wait(pause)
+                    end
+                end
+            end)
+        end
+        function K.stop()
+            K.on = false
+            turn += 1
+            if sock then local s = sock; sock = nil; pcall(function() s:Close() end) end
+            state("off", "Not connected")
+        end
+        function K.voices(room)
+            local n, had = 0, {}
+            for _, m in ipairs(K.rooms[room]) do if o.now() - m.at < 600 and not had[m.id] then had[m.id] = true; n += 1 end end
+            return n
+        end
+        function K.forget(id)
+            for _, list in pairs(K.rooms) do for i = #list, 1, -1 do if list[i].id == id then table.remove(list, i) end end end
+        end
+        return K
+    end
+
+    function S.chatUI(tool)
+        local Http, Win, C = game:GetService("HttpService"), S.masteryUI.Win, Scrap.Colors
+        local New, WHITE = Scrap.New, Color3.new(1, 1, 1)
+        local FILE = "Scrap's Mediocre Hub/GroupChat.json"
+        local HUES = { Color3.fromRGB(255, 176, 66), Color3.fromRGB(110, 190, 255), Color3.fromRGB(190, 140, 255), Color3.fromRGB(110, 225, 150),
+            Color3.fromRGB(255, 126, 150), Color3.fromRGB(90, 220, 215), Color3.fromRGB(255, 222, 110), Color3.fromRGB(240, 145, 235) }
+        local function rollName()
+            local a = { "Silent", "Golden", "Swift", "Royal", "Calm", "Lucky", "Bright", "Brave", "Shiny", "Frosty", "Crimson", "Clever" }
+            local b = { "Raven", "Falcon", "Raccoon", "Fox", "Comet", "Lantern", "Capsule", "River", "Ghost", "Ember", "Tape", "Runner" }
+            return a[math.random(#a)] .. b[math.random(#b)] .. math.random(10, 99)
+        end
+        local me = {}
+        pcall(function() local d = isfile(FILE) and Http:JSONDecode(readfile(FILE)); if type(d) == "table" then me = d end end)
+        me.id = type(me.id) == "string" and #me.id == 12 and me.id or S.sha256(Http:GenerateGUID(false)):sub(1, 12)
+        me.name = S.chatClean(type(me.name) == "string" and me.name or "", MAXNAME)
+        if me.name == "" then me.name = rollName() end
+        me.hue = math.clamp(math.floor(tonumber(me.hue) or math.random(#HUES)), 1, #HUES)
+        me.muted = type(me.muted) == "table" and me.muted or {}
+        if me.pings == nil then me.pings = true end
+        local function keep() pcall(function() writefile(FILE, Http:JSONEncode(me)) end) end
+
+        local function text(parent, p)
+            local l = New("TextLabel", { BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, TextSize = 13, TextColor3 = C.text, ZIndex = 5 }, parent)
+            for k, v in pairs(p) do l[k] = v end
+            return l
+        end
+        local function stack(parent, order, gap, name)
+            local f = New("Frame", { Name = name or "Stack", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order }, parent)
+            Scrap.List(f, gap or 8)
+            return f
+        end
+        local function width(t, size)
+            local ok, x = pcall(function() return game:GetService("TextService"):GetTextSize(t, size, Enum.Font.GothamMedium, Vector2.new(9999, 100)).X end)
+            return ok and x > 0 and x * 1.05 or (utf8.len(t) or #t) * size * 0.6
+        end
+        local wide = stack(Win:Wide(tool.tab), 1, 10, "Chat")
+
+        local head = New("Frame", { Name = "ChatHead", Size = UDim2.new(1, 0, 0, 68), BackgroundColor3 = WHITE, BackgroundTransparency = 0.94, LayoutOrder = 1, ClipsDescendants = true }, wide)
+        Scrap.Round(head, 16)
+        local wash = Scrap.Paint(New("Frame", { Name = "Wash", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0, ZIndex = 2 }, head), "BackgroundColor3", "accent")
+        Scrap.Round(wash, 16)
+        New("UIGradient", { Rotation = 12, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.62), NumberSequenceKeypoint.new(0.55, 0.92), NumberSequenceKeypoint.new(1, 1) }) }, wash)
+        local face = New("Frame", { Name = "Face", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(13, 13), BackgroundColor3 = HUES[me.hue], ZIndex = 4 }, head)
+        Scrap.Round(face, 14)
+        local faceText = text(face, { Name = "Letter", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextSize = 20, TextColor3 = C.ink, Text = "" })
+        local hello = text(head, { Name = "Hello", Position = UDim2.fromOffset(68, 13), Size = UDim2.new(1, -230, 0, 22), TextSize = 17, TextTruncate = Enum.TextTruncate.AtEnd })
+        local sub = text(head, { Name = "Sub", Position = UDim2.fromOffset(68, 35), Size = UDim2.new(1, -230, 0, 18), TextSize = 12, TextColor3 = C.sub, TextTruncate = Enum.TextTruncate.AtEnd })
+        local pill = New("Frame", { Name = "State", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(100, 26), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.6, ZIndex = 4 }, head)
+        Scrap.Round(pill, "full")
+        local dot = New("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 14, 0.5, 0), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = C.faint, ZIndex = 6 }, pill)
+        Scrap.Round(dot, "full")
+        local stateText = text(pill, { Name = "StateText", Position = UDim2.fromOffset(25, 0), Size = UDim2.new(1, -32, 1, 0), TextSize = 12, TextColor3 = C.sub })
+
+        local function status(t)
+            local w = math.ceil(width(t, 12)) + 42
+            stateText.Text, pill.Size = t, UDim2.fromOffset(w, 26)
+            hello.Size, sub.Size = UDim2.new(1, -92 - w, 0, 22), UDim2.new(1, -92 - w, 0, 18)
+        end
+        local gate = New("Frame", { Name = "ChatGate", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, LayoutOrder = 2 }, wide)
+        Scrap.Round(gate, 16); Scrap.Pad(gate, 18, 18); Scrap.List(gate, 10)
+        text(gate, { Text = "Chat with other people who use this hub", TextSize = 18, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1 })
+        text(gate, { Text = "Talk live with everybody who runs this hub, or only with the ones in your lobby. You get a made-up name, and you can change it. Your Roblox name is never sent.\n\nThe chat is public and runs over a free service called ntfy.sh, which sees your internet address like any website does. Please don't share anything private.",
+            TextColor3 = C.sub, TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 })
+        local enter = Scrap.Button({ Parent = gate, Name = "ChatEnter", Text = "Enter the Chat", Icon = "door-open", Style = "accent", Order = 3 })
+
+        local inside = stack(wide, 3, 10, "ChatInside")
+        inside.Visible = false
+        local rooms = New("Frame", { Name = "Rooms", Size = UDim2.new(1, 0, 0, Win.Touch and 44 or 40), BackgroundColor3 = WHITE, BackgroundTransparency = 0.94, LayoutOrder = 1 }, inside)
+        Scrap.Round(rooms, 13)
+        local slide = Scrap.Paint(New("Frame", { Name = "Slide", Size = UDim2.new(0.5, -6, 1, -8), Position = UDim2.new(0, 4, 0, 4), ZIndex = 4 }, rooms), "BackgroundColor3", "accent")
+        Scrap.Round(slide, 10)
+        local tab, unread, open = {}, { Global = 0, Local = 0 }, "Global"
+        for i, d in ipairs({ { "Global", "sparkles" }, { "Local", "users-round" } }) do
+            local f = New("Frame", { Name = "ChatRoom" .. d[1], Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromScale((i - 1) / 2, 0), BackgroundTransparency = 1, ZIndex = 5 }, rooms)
+            local mid = New("Frame", { Name = "Mid", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 5 }, f)
+            local h = Scrap.List(mid, 7, true); h.VerticalAlignment = Enum.VerticalAlignment.Center
+            local ic = Scrap.Icon(mid, d[2], 16, { LayoutOrder = 1, ZIndex = 6 })
+            local l = text(mid, { Name = "Label", Text = d[1], TextSize = 14, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, ZIndex = 6 })
+            local badge = text(mid, { Name = "Badge", Text = "", TextSize = 11, TextColor3 = WHITE, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.danger, BackgroundTransparency = 0, Size = UDim2.fromOffset(24, 18), LayoutOrder = 3, Visible = false, ZIndex = 6 })
+            Scrap.Round(badge, "full")
+            local b = New("TextButton", { Name = "ActionBtn", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 8 }, f)
+            if Scrap.Tippable then Scrap.Tippable(f, l) end
+            tab[d[1]] = { b = b, l = l, ic = ic, badge = badge, i = i }
+        end
+        local sideDot = New("Frame", { Name = "ChatDot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, 0, 0, 1), Size = UDim2.fromOffset(9, 9), BackgroundColor3 = C.danger, Visible = false, ZIndex = 9 }, tool.tab.Ic)
+        Scrap.Round(sideDot, "full")
+
+        local box = New("Frame", { Name = "ChatBox", Size = UDim2.new(1, 0, 0, Win.Touch and 260 or 330), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.72, LayoutOrder = 2, ClipsDescendants = true }, inside)
+        Scrap.Round(box, 16); Scrap.Outline(box, nil, 1, 0.93)
+        local sf = New("ScrollingFrame", { Name = "Talk", Size = UDim2.fromScale(1, 1), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = Win.Touch and 3 or 0, BackgroundTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 4 }, box)
+        Scrap.Pad(sf, 14, 12); Scrap.List(sf, 3)
+        local sc = Win:Scroller(sf, box)
+        local page = tool.tab.Page
+        local function fit()
+            local h = page.AbsoluteSize.Y / math.max(Win.Scale or 1, 0.1)
+            if h > 0 then box.Size = UDim2.new(1, 0, 0, math.clamp(math.floor(h - (Win.Touch and 210 or 200)), 170, 440)) end
+        end
+        page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+        fit()
+        local empty = text(box, { Name = "Empty", Size = UDim2.new(1, -60, 1, 0), Position = UDim2.fromOffset(30, 0), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.faint })
+        local down, downRow = Scrap.Button({ Parent = box, Name = "ChatNewest", Text = "New Messages", Icon = "chevron-down", Style = "accent", Size = UDim2.fromOffset(150, 30) })
+        downRow.AnchorPoint, downRow.Position, downRow.Visible, downRow.ZIndex = Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -10), false, 12
+
+        local K, rows, order, lastDrawn = nil, {}, 0, nil
+        local function atEnd() return sf.CanvasPosition.Y >= sc.Max() - 40 end
+        local function toEnd(now) task.defer(function() sc.To(sc.Max(), now); task.wait(); sc.To(sc.Max(), now) end) end
+        local function letter(n) local e = utf8.offset(n, 2); return (e and n:sub(1, e - 1) or n):upper() end
+        local function askMute(m)
+            Win:Dialog({ Title = "Mute " .. m.name .. "?", Icon = "ban", Text = "You won't see their messages any more. They don't get told. \"Unmute Everyone\" brings them back.",
+                Buttons = { { "Cancel" }, { "Mute", "danger", function()
+                    me.muted[m.id] = true; keep(); K.forget(m.id); tool.redraw()
+                end } } })
+        end
+        local function look(m)
+            local r = rows[m]
+            if not r then return end
+            r.bubble.BackgroundTransparency = m.wait and 0.45 or m.failed and 0.7 or r.idle
+            if m.failed then r.note.Text, r.note.TextColor3, r.note.Visible = m.failed, C.danger, true end
+        end
+        local function draw(m, pop)
+            order += 1
+            local near = lastDrawn and lastDrawn.id == m.id and m.at - lastDrawn.at < 180
+            lastDrawn = m
+            local hue = HUES[m.hue]
+            local row = New("Frame", { Name = "Msg", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 4 }, sf)
+            local side = m.mine and 0 or 38
+            Scrap.List(row, 0, true)
+            local gutter = New("Frame", { Name = "Gutter", Size = UDim2.fromOffset(side, 1), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 5 }, row)
+            local col = New("Frame", { Name = "Col", LayoutOrder = 2, Size = UDim2.new(1, -side, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 4 }, row)
+            local ls = Scrap.List(col, 3)
+            ls.HorizontalAlignment = m.mine and Enum.HorizontalAlignment.Right or Enum.HorizontalAlignment.Left
+            if not near then
+                New("Frame", { Name = "Gap", Size = UDim2.new(1, 0, 0, 6), BackgroundTransparency = 1, LayoutOrder = 0 }, col)
+                text(col, { Name = "Who", Text = (m.mine and "You" or m.name) .. "   " .. os.date("%H:%M", m.at), TextSize = 11, TextColor3 = m.mine and C.faint or hue, TextXAlignment = m.mine and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left,
+                    Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 1 })
+                if not m.mine then
+                    local a = New("TextButton", { Name = "Avatar", Text = letter(m.name), TextSize = 14, TextColor3 = C.ink, Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(0, 24), BackgroundColor3 = hue, BackgroundTransparency = 0, ZIndex = 6 }, gutter)
+                    Scrap.Round(a, 10)
+                    a.MouseButton1Click:Connect(function() askMute(m) end)
+                end
+            end
+            local most = math.max(120, sf.AbsoluteSize.X / math.max(Win.Scale or 1, 0.1) * 0.74 - 40)
+            local want = math.ceil(width(m.text, 14)) + 26
+            local bubble = New("Frame", { Name = "Bubble", Size = UDim2.new(0, math.min(want, most), 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, BackgroundColor3 = WHITE, ZIndex = 5 }, col)
+            Scrap.Round(bubble, 13)
+            if m.mine then Scrap.Paint(bubble, "BackgroundColor3", "accent") end
+            local idle = m.mine and 0.04 or 0.89
+            Scrap.Pad(bubble, 12, 7)
+            text(bubble, { Name = "Text", Text = m.text, TextSize = 14, TextColor3 = m.mine and C.ink or C.text, TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 6 })
+            local note = text(col, { Name = "Failed", Text = "", TextSize = 11, Size = UDim2.new(1, 0, 0, 14), TextXAlignment = Enum.TextXAlignment.Right, LayoutOrder = 3, Visible = false })
+            rows[m] = { row = row, bubble = bubble, idle = idle, note = note }
+            look(m)
+            if pop then
+                local z = New("UIScale", { Scale = 0.8 }, bubble)
+                Scrap.Tween(z, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+            end
+        end
+        local function marks()
+            for name, t in pairs(tab) do
+                local n = unread[name]
+                t.badge.Visible, t.badge.Text = n > 0, n > 99 and "99" or tostring(n)
+            end
+            sideDot.Visible = unread.Global + unread.Local > 0
+        end
+        local function signs()
+            faceText.Text, face.BackgroundColor3, hello.Text = letter(me.name), HUES[me.hue], me.name
+            local n = K and K.on and K.voices(open) or 0
+            sub.Text = not (K and K.on) and "Chat with everybody who runs this hub" or n == 0 and "No messages in the last 10 minutes" or n == 1 and "1 person wrote in the last 10 minutes" or n .. " people wrote in the last 10 minutes"
+            empty.Visible = K ~= nil and #K.rooms[open] == 0
+            empty.Text = open == "Global" and "No messages yet. Write the first one."
+                or "Only people in your lobby who also run this hub can read this room. No messages yet."
+        end
+        function tool.redraw()
+            for _, r in pairs(rows) do r.row:Destroy() end
+            rows, order, lastDrawn = {}, 0, nil
+            for _, m in ipairs(K.rooms[open]) do draw(m) end
+            downRow.Visible = false
+            signs(); toEnd(true)
+        end
+        local function showing(room) return Win.Open and Win.Tab == tool.tab and room == open end
+        local function pick(name)
+            open = name
+            unread[name] = 0
+            for n, t in pairs(tab) do
+                local on = n == name
+                Scrap.Tween(t.l, 0.2, { TextColor3 = on and C.ink or C.sub }); Scrap.Tween(t.ic, 0.2, { ImageColor3 = on and C.ink or C.sub })
+            end
+            Scrap.Tween(slide, 0.4, { Position = UDim2.new((tab[name].i - 1) / 2, tab[name].i == 1 and 4 or 2, 0, 4) }, Enum.EasingStyle.Back)
+            marks()
+            if K then tool.redraw() end
+        end
+        for name, t in pairs(tab) do t.b.MouseButton1Click:Connect(function() if open ~= name then pick(name) end end) end
+        down.MouseButton1Click:Connect(function() downRow.Visible = false; sc.To(sc.Max()) end)
+        sf:GetPropertyChangedSignal("CanvasPosition"):Connect(function() if downRow.Visible and atEnd() then downRow.Visible = false end end)
+
+        local quick = New("Frame", { Name = "Quick", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 5 }, inside)
+        local ql = Scrap.List(quick, 6, true); ql.Wraps = true
+        local bar = New("Frame", { Name = "Compose", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 3 }, inside)
+        local wrap = New("Frame", { Name = "Write", Size = UDim2.new(1, -112, 1, 0), BackgroundTransparency = 1 }, bar)
+        local input = Scrap.Input({ Parent = wrap, Name = "ChatInput", Icon = "pencil", Placeholder = "Write a message" })
+        local count = text(wrap, { Name = "Count", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.new(0, 34, 1, 0), TextSize = 11, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 9, Text = "" })
+        input.Size = UDim2.new(1, -76, 1, 0)
+        local send, sendRow, sendText = Scrap.Button({ Parent = bar, Name = "ChatSend", Text = "Send", Icon = "send", Style = "accent", Size = UDim2.new(0, 104, 1, 0) })
+        sendRow.AnchorPoint, sendRow.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
+        local track = New("Frame", { Name = "Cooldown", Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, LayoutOrder = 4 }, inside)
+        Scrap.Round(track, "full")
+        local fill = Scrap.Paint(New("Frame", { Name = "Fill", Size = UDim2.fromScale(0, 1), ZIndex = 5 }, track), "BackgroundColor3", "accent")
+        Scrap.Round(fill, "full")
+        local ticking = false
+        local function cool()
+            if ticking then return end
+            ticking = true
+            task.spawn(function()
+                while K and K.left() > 0 do
+                    sendText.Text = ("%.1f s"):format(K.left())
+                    fill.Size = UDim2.fromScale(K.left() / COOL, 1)
+                    task.wait(0.05)
+                end
+                sendText.Text, fill.Size, ticking = "Send", UDim2.fromScale(0, 1), false
+            end)
+        end
+        local function say(t)
+            if not K then return false end
+            local ok, why, soft = K.say(open, t)
+            if ok then cool(); toEnd() elseif why then ui.Notify(why, not soft) end
+            return ok
+        end
+        local function sendBox() if say(input.Text) then input.Text = "" end end
+        send.MouseButton1Click:Connect(sendBox)
+        input.FocusLost:Connect(function(byEnter) if byEnter then sendBox() end end)
+        input:GetPropertyChangedSignal("Text"):Connect(function()
+            local n = utf8.len(input.Text) or #input.Text
+            count.Text = n > 0 and tostring(MAXTEXT - n) or ""
+            count.TextColor3 = n > MAXTEXT and C.danger or C.faint
+        end)
+        for i, t in ipairs({ "Hello!", "Thank you!", "gg", "A Twisted is after me!", "Come to the elevator!", "Anyone up for a run?" }) do
+            local w = math.ceil(width(t, 12)) + 30
+            local b = Scrap.Button({ Parent = quick, Name = "ChatQuick", Text = t, TextSize = 12, Height = 28, Order = i, Size = UDim2.fromOffset(w, Win.Touch and 34 or 28) })
+            b.MouseButton1Click:Connect(function() say(t) end)
+        end
+
+        local who = New("Frame", { Name = "You", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, LayoutOrder = 6 }, inside)
+        Scrap.Round(who, 16); Scrap.Pad(who, 14, 14); Scrap.List(who, 10)
+        local line = New("Frame", { Name = "NameLine", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 1 }, who)
+        local nw = New("Frame", { Name = "NameWrap", Size = UDim2.new(1, -236, 1, 0), BackgroundTransparency = 1 }, line)
+        local nameBox = Scrap.Input({ Parent = nw, Name = "ChatName", Icon = "user-round", Placeholder = "Your chat name", Text = me.name })
+        local function side(n, t, ic, x)
+            local b, r = Scrap.Button({ Parent = line, Name = n, Text = t, Icon = ic, Size = UDim2.new(0, 110, 1, 0) })
+            r.AnchorPoint, r.Position = Vector2.new(1, 0), UDim2.new(1, x, 0, 0)
+            return b
+        end
+        local function setName(n)
+            n = S.chatClean(n, MAXNAME)
+            if (utf8.len(n) or 0) < 2 then ui.Notify("A name needs at least 2 letters.", true) return end
+            if S.chatRefuse(n) then ui.Notify("This name isn't allowed. Please choose another one.", true) return end
+            me.name, nameBox.Text = n, n
+            keep(); signs()
+            ui.Notify("Your chat name is now " .. n .. ".")
+        end
+        side("ChatSaveName", "Save Name", "check", -118).MouseButton1Click:Connect(function() setName(nameBox.Text) end)
+        side("ChatRollName", "Random Name", "wand-sparkles", 0).MouseButton1Click:Connect(function() setName(rollName()) end)
+        nameBox.FocusLost:Connect(function(byEnter) if byEnter then setName(nameBox.Text) end end)
+        local dots = New("Frame", { Name = "Colors", Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, LayoutOrder = 2 }, who)
+        Scrap.List(dots, 10, true)
+        local rings = {}
+        local function ring() for i, s in ipairs(rings) do s.Transparency = i == me.hue and 0.1 or 1 end end
+        for i, c in ipairs(HUES) do
+            local b = New("TextButton", { Name = "ChatColor", Text = "", Size = UDim2.fromOffset(28, 28), BackgroundColor3 = c, BackgroundTransparency = 0, LayoutOrder = i, ZIndex = 6 }, dots)
+            Scrap.Round(b, 10)
+            rings[i] = Scrap.Outline(b, WHITE, 2, 1)
+            b.MouseButton1Click:Connect(function() me.hue = i; keep(); ring(); signs() end)
+        end
+        ring()
+        local _, pings = Scrap.Toggle({ Parent = who, Name = "ToggleRow_ChatPings", Text = "Lobby Chat Pings", State = me.pings == true, Order = 3, Pin = false })
+        pings.OnChanged(function(v) me.pings = v; keep() end)
+        local last = New("Frame", { Name = "LastLine", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 4 }, who)
+        local un = Scrap.Button({ Parent = last, Name = "ChatUnmute", Text = "Unmute Everyone", Icon = "users-round", Size = UDim2.new(0.5, -4, 1, 0) })
+        local leave, leaveRow = Scrap.Button({ Parent = last, Name = "ChatLeave", Text = "Leave the Chat", Icon = "log-out", Size = UDim2.new(0.5, -4, 1, 0) })
+        leaveRow.Position = UDim2.new(0.5, 4, 0, 0)
+        un.MouseButton1Click:Connect(function()
+            local had = next(me.muted) ~= nil
+            table.clear(me.muted); keep()
+            ui.Notify(had and "Everyone is unmuted." or "Nobody is muted.")
+        end)
+        Scrap.Note(inside, "Everybody can read this chat and names are not checked, so don't believe a name and never tell anything private. Tap the letter next to a message to mute that person.", 7)
+
+        local send0 = typeof(request) == "function" and request or typeof(http_request) == "function" and http_request or nil
+        local connect
+        pcall(function() connect = WebSocket and WebSocket.connect end)
+        K = S.chatCore({ send = send0, socket = type(connect) == "function" and connect or nil, me = me, muted = me.muted, job = game.JobId, now = os.time, clock = os.clock, wait = task.wait, spawn = task.spawn,
+            encode = function(t) return Http:JSONEncode(t) end, decode = function(t) return Http:JSONDecode(t) end, guid = function() return Http:GenerateGUID(false) end,
+            onState = function(s, t)
+                status(t)
+                dot.BackgroundColor3 = s == "live" and C.ok or s == "slow" and C.ok or s == "wait" and C.warn or s == "bad" and C.danger or C.faint
+                signs()
+            end,
+            onMessage = function(room, m, again)
+                if again and rows[m] then look(m) return end
+                local seen = showing(room)
+                if room == open then
+                    if again then tool.redraw()
+                    else
+                        local stay = not (atEnd() or m.mine)
+                        draw(m, seen)
+                        if #K.rooms[room] >= KEEP then
+                            for x, r in pairs(rows) do if not table.find(K.rooms[room], x) then r.row:Destroy(); rows[x] = nil end end
+                        end
+                        if stay then downRow.Visible = true else toEnd(not seen) end
+                    end
+                    signs()
+                end
+                local fresh = os.time() - m.at < 30
+                if not seen and not m.mine and fresh then
+                    unread[room] += 1
+                    marks()
+                    if room == "Local" and me.pings then Win:Notify({ Title = m.name, Text = m.text, Icon = "bell", Color = HUES[m.hue], Time = 5 }) end
+                end
+            end })
+        S.chat = K
+        local function go()
+            gate.Visible, inside.Visible = false, true
+            K.start(); pick(open)
+        end
+        enter.MouseButton1Click:Connect(function()
+            if not send0 then ui.Notify("Your executor can't reach the internet, so the chat can't work here.", true) return end
+            me.joined = true; keep(); go()
+        end)
+        leave.MouseButton1Click:Connect(function()
+            me.joined = false; keep(); K.stop()
+            unread.Global, unread.Local = 0, 0; marks()
+            gate.Visible, inside.Visible = true, false
+        end)
+        status("Not connected")
+        signs()
+        if me.joined and send0 then go() end
+        task.spawn(function()
+            while not S.closed do
+                task.wait(0.5)
+                if unread[open] > 0 and showing(open) then unread[open] = 0; marks(); toEnd() end
+            end
+            K.stop()
+        end)
+    end
+end
 end)()
 ;(function()
     local ps = Pages.Settings
@@ -10978,6 +11481,96 @@ end
             return true, fine
         end
         do
+            local FILE = HOMEDIR .. "/ToonSettings.json"
+            local T = { on = false, toons = {}, now = nil }
+            S.toonSet = T
+            local text = recall("ToonSettings.json")
+            local read, d = pcall(function() return HttpSvc:JSONDecode(text) end)
+            if read and type(d) == "table" then
+                T.on = d.on == true
+                for name, set in pairs(type(d.toons) == "table" and d.toons or {}) do
+                    if type(name) == "string" and type(set) == "table" then
+                        local own = {}
+                        for k, v in pairs(set) do if type(k) == "string" and type(v) == "boolean" then own[k] = v end end
+                        T.toons[name] = own
+                    end
+                end
+            elseif text ~= "" then keep("ToonSettings.old.txt", text) end
+            local function store()
+                local ok, err = pcall(function() S.cfgWrite(FILE, HttpSvc:JSONEncode({ on = T.on, toons = T.toons })) end)
+                if not ok and not T.warned then T.warned = true; S.Core.report("settings per toon", err) end
+                return ok
+            end
+            local function playing()
+                local ok, _, own = pcall(_G.EffToon)
+                return ok and type(own) == "string" and own ~= "" and own or nil
+            end
+            local function switches()
+                local out = {}
+                for k, v in pairs(snapshot()) do
+                    local e = Book.by[k]
+                    if e and e.kind == "switch" and e.tog and type(v) == "boolean" then out[k] = v end
+                end
+                for k, v in pairs(S.extraSnap()) do if type(v) == "boolean" then out["x." .. k] = v end end
+                return out
+            end
+            local function same(a, b)
+                if not a or not b then return false end
+                for k, v in pairs(a) do if b[k] ~= v then return false end end
+                for k in pairs(b) do if a[k] == nil then return false end end
+                return true
+            end
+            local function bring(set)
+                local data = { extras = {} }
+                for k, v in pairs(set) do
+                    local x = k:match("^x%.(.+)$")
+                    if x then data.extras[x] = v else data[k] = v end
+                end
+                return applyConfig(data)
+            end
+            local function pretty(name) return S.toonDisplayName and S.toonDisplayName(name) or (name:gsub("(%l)(%u)", "%1 %2")) end
+            local last, quiet = nil, 0
+            local function look()
+                if S.cfgApplying or T.starting then last = nil return end
+                if ui.isVoting() then last, quiet = nil, os.clock() + 1.5 return end
+                if os.clock() < quiet then return end
+                local toon = playing()
+                if not T.on or not toon then last = nil return end
+                if toon ~= T.now then
+                    if T.seen ~= toon then T.seen = toon return end
+                    last = nil
+                    local set = T.toons[toon]
+                    T.now = toon
+                    if set then
+                        local fine = bring(set)
+                        ui.Notify(fine and "Switches for " .. pretty(toon) .. " loaded." or "Some switches for " .. pretty(toon) .. " could not be loaded.", not fine)
+                    else ui.Notify("First time as " .. pretty(toon) .. ": the switches stay and are remembered from now on.") end
+                    return
+                end
+                local now = switches()
+                if same(now, last) and not same(now, T.toons[toon]) then
+                    T.toons[toon] = now
+                    store()
+                end
+                last = now
+            end
+            T.look, T.switches = look, switches
+            local _, per = MkTog(ps, "Settings per Toon", T.on, 13.8)
+            per.OnChanged(function(v)
+                if T.on == v then return end
+                T.on, T.seen, last = v, nil, nil
+                T.now = v and playing() or nil
+                store()
+            end)
+            function T.knows()
+                if not T.on then return false end
+                for _ = 1, 20 do if playing() then break end task.wait(0.5) end
+                local toon = playing()
+                return toon ~= nil and T.toons[toon] ~= nil
+            end
+            if inRun then S.Core.every("settings per toon", 0.5, look) end
+        end
+        do
             local auto = { lobby = { enabled = false, name = "" }, run = { enabled = false, name = "" } }
             pcall(function()
                 local d = HttpSvc:JSONDecode(recall("AutoStartConfig.json"))
@@ -11012,12 +11605,16 @@ end
             RebuildConfigList()
             local now = auto[inLobby and "lobby" or "run"]
             if now.enabled and now.name ~= "" then
+                S.toonSet.starting = inRun
                 regSpawn(function()
                     task.wait(2)
                     for _ = 1, 30 do if _q.FindFirstChild(workspace, "Info") then break end task.wait(0.5) end
+                    if inRun and S.toonSet.knows() then S.toonSet.starting = false return end
                     local found, data = ReadConfigData(now.name)
-                    if not found then ui.Notify("Auto start config not found: " .. now.name, true); return end
-                    if useConfig(now.name, data) then ui.Notify("Auto start config loaded: " .. S.cfgPretty(now.name)) end
+                    if not found then S.toonSet.starting = false; ui.Notify("Auto start config not found: " .. now.name, true); return end
+                    local went, used = pcall(useConfig, now.name, data)
+                    S.toonSet.starting = false
+                    if went and used then ui.Notify("Auto start config loaded: " .. S.cfgPretty(now.name)) end
                 end)
             end
         end
@@ -11092,6 +11689,7 @@ end
             end
         end, function() return S.autoReconnect == true end)
 
+        S.chatUI({ tab = tabs.Chat })
         S.libraryUI(Pages.Library, {
             tab = tabs.Library,
             snap = function() local t = S.cfgLabelize(snapshot()); t.webhookLinks = nil; return t end,
@@ -11776,6 +12374,7 @@ do
         ["Auto Buy (Dessa)"] = "Buy Auto (Dessa)",
         ["Auto Buy Blacklist"] = "Blacklist: Buy Auto",
         ["Auto Free Ichorling"] = "Free Ichorling Auto",
+        ["Auto Cage Twisteds"] = "Cage Twisteds Auto",
         ["Auto Encounter"] = "Encounter Auto",
         ["Auto Encounter Blacklist"] = "Blacklist: Encounter Auto",
         ["Auto Sprint"] = "Sprint Auto",
@@ -11815,6 +12414,7 @@ do
         ["Auto Pickup Pumpkins"] = "Pumpkins Auto Pickup",
         ["Auto Pickup Collectibles"] = "Collectibles Auto Pickup",
         ["Auto Trick or Treat"] = "Trick or Treat Auto",
+        ["Free Camera (Auto Distract)"] = "Free Camera (Distract Auto)",
     }
     local ALONE = { ["Extra speed"] = true }
     local long = {}
@@ -11857,8 +12457,9 @@ do
         ["Show Farm Plan"] = "Draws what the farm is thinking: a numbered badge on every machine in the order it wants to do them, with the time left and how quiet it is there, glowing arcs in between, and the items it is about to sweep up. Tap the card to make it small. Only you can see it.",
         ["Wall Check"] = "A Twisted behind a wall doesn't scare the farm away. Shelves, chairs and windows don't count as walls, they see across those. It still lets go if the Twisted is after you, right up against the wall, or about to come through the door. Also works when you extract by hand with Auto Stop Extracting on.",
         ["Auto Teleport in Panic"] = "Teleports you to the elevator as soon as panic mode starts. If you are still outside in the last 10 seconds, it takes you there again. Works without Start Farm.",
+        ["Lobby Chat Pings"] = "Shows a small message on your screen when somebody in your lobby writes in the Local chat while you aren't looking at it.",
         ["Auto Sprint"] = "Sprints for you while you move, and stops when it isn't needed.",
-        ["Auto Distract"] = "Keeps the Twisteds chasing you so everyone else can extract in peace. It pops up near each one, then hides in the fake elevator. Helps players who are being chased first. Experimental Bobette only follows whoever is on her naughty list (the fewest presents given), so she is yours when that is you. Hold a movement key or the thumbstick to lead them that way yourself. Leaves out Connie, Waxwell, Squirm, Rodger, Razzle and Dazzle, Blot, Dessa and Dioda, and Glisten until enraged. Keeps going with 1 or 2 hearts, so heal when you can. While you skate on an iced floor, it glides around in front of them instead of hiding. If the floor keeps putting you back, it stops and tells you. Turns Start Farm off.",
+        ["Auto Distract"] = "Keeps the Twisteds chasing you so everyone else can extract in peace. It pops up near each one, then hides in the fake elevator. When a Twisted stands between it and the next place, it goes deep under the map and around instead of straight through, and it keeps clear of Sprout's tendrils on the way. Before it comes back up it looks at the landing place, and waits a moment when somebody runs across it. A Dandy or Dyle that camps there gets lured away. Helps players who are being chased first. It does not keep a Twisted at an unfinished machine: it only shows itself where that draws the Twisted away. Twisteds that cannot notice anybody for a moment are skipped. Experimental Bobette only follows whoever is on her naughty list (the fewest presents given), so she is yours when that is you. Hold a movement key or the thumbstick to lead them that way yourself; with the free camera on, first set its Keys button to Lead. Leaves out Connie, Waxwell, Squirm, Rodger, Razzle and Dazzle, Blot, Dessa and Dioda, and Glisten until enraged. Keeps going with 1 or 2 hearts, so heal when you can. While you skate on an iced floor, it glides around in front of them instead of hiding. If the floor keeps putting you back, it stops and tells you. Turns Start Farm off.",
         ["Auto Encounter"] = "Rushes past each Twisted once so it counts for your research, and opens Rodger's fake capsule last. Rodger hits hard and far, so opening it is a small risk. Choose which ones to skip in Filters.",
         ["Auto Buy"] = "Buys items from Dandy's shop between floors. Anything with a red cross in Filters, Auto Buy Blacklist is skipped.",
         ["Auto Vote"] = "Votes for the best card after each floor, in the order you set in Filters, Card Vote Tiers.",
@@ -11866,7 +12467,9 @@ do
         ["Auto Use Heals"] = "Uses a Bandage or Health Kit when you are missing hearts.",
         ["Max Heals"] = "The most healing items you want to carry. Any extra ones stay on the ground.",
         ["Auto Stop Extracting"] = "Lets go of the machine when a Twisted gets too close, so you can get away in time. With Wall Check on, a Twisted behind a wall doesn't count while the farm is working.",
-        ["Auto Free Ichorling"] = "Frees trapped Ichorlings when it's safe to reach them.",
+        ["Auto Free Ichorling"] = "Frees your trapped Ichorling. The cage opens with one touch instead of holding the button. With Start Farm on it goes there by itself when it's safe, without the farm it opens as soon as you stand next to it.",
+        ["Free Camera (Auto Distract)"] = "Lets you fly around freely while Auto Distract works. The movement keys, the thumbstick or the left stick fly, and you go where you look. Turn with the right mouse button, a finger or the right stick. The wheel or a pinch goes forward and back. The buttons on the right: Keys switches between flying and leading the Twisteds, Up and Down, and To Twisteds takes you to them. Off = the calm camera that follows the Twisteds.",
+        ["Auto Cage Twisteds"] = "Labs only, for Dessa's cage floors: gets the attention of a Twisted and leads it into an open cage, over and over until all are full. If Dessa marked one, only that one is led. Works together with Start Farm and with Auto Distract. If the cages of a floor do not react after five tries, the farm goes on without them. Not tested on a real cage floor yet.",
         ["Auto Collect Ichor Flasks"] = "Picks up the Ichor Flasks lying around the floor.",
         ["Auto fix power boxes"] = "Fixes broken power boxes during a blackout to bring the lights back.",
         ["Auto Dodge (Experimental Bobette)"] = "Walks you out of her snowballs and to the side of her stomp, and shows a countdown over each ring. For when you play yourself: with Auto Farm, Safe Hide keeps you away from them.",
@@ -11980,7 +12583,8 @@ do
         ["Alternative fullbright"] = "A softer fullbright that keeps more of the game's look.",
         ["No Fog"] = "Removes the fog so you can see to the end of the room. Also clears the blue fog, blur and mist of Bobette's snowstorm.",
         ["Farm Style"] = "How brave the farm is. Safe: it leaves a machine as soon as a Twisted notices you. Balanced: it keeps extracting while the Twisted is still far away and leaves in time. Fast: it stays a little longer. Twisteds that grab, throw or kill in one hit always make it leave at once. Balanced and Fast need Safe Hide.",
-        ["Hop To The Next Machine"] = "The farm goes straight to another quiet machine when a Twisted is about to come, and also when one waits for you at the elevator. Off: it always flees to the elevator first.",
+        ["Hop To The Next Machine"] = "The farm goes straight to another quiet machine when a Twisted is about to come, and also when one waits for you at the elevator. Off: it always flees to the elevator first. When it has to flee and another machine is quiet, it lands right there instead of waiting in the elevator first.",
+        ["Learn Twisted Habits"] = "The farm watches how every Twisted walks and remembers it. Then it guesses where each one goes next, and goes to a machine just before it gets quiet there. It checks its own guesses and only trusts the good ones. What it learns about a map stays on your PC for the next time. Type habits in the terminal to see how well it knows them.",
         ["Short Visits"] = "When no machine is really quiet, the farm works for a few seconds wherever it is calm right now instead of waiting in the elevator.",
         ["Finish Nearly Done Machines First"] = "Machines that are more than half done come first. Good when a floor has to end fast.",
         ["Longest Wait (seconds)"] = "How long the farm waits for a quiet machine before it takes one with a bit more risk. Lower is faster, higher is safer.",
@@ -12011,6 +12615,7 @@ do
         ["Auto Start Config (Run)"] = "Loads the config you picked when a run starts.",
         ["Auto Start Config (Lobby)"] = "Loads the config you picked when you arrive in the lobby.",
         ["Auto Run Script Again"] = "Starts the hub again for you after you change places.",
+        ["Settings per Toon"] = "Remembers which switches you had on for each Toon, and sets them again by itself when you play that Toon in a run. This includes Start Farm and Auto Distract, so they can start by themselves. Everything you switch is remembered for the Toon you are playing. A Toon you play for the first time starts with the switches that are on now. Sliders, numbers and lists stay the same for all Toons. If a Toon has its own switches, Auto Start Config (Run) is skipped.",
         ["Auto Reconnect"] = "Joins again if you lose connection.",
         ["Save"] = "Saves the settings you have on now under the name above. If that name exists already, it gets overwritten. New names with swearing in them are not accepted.",
         ["Load"] = "Switches your settings to the config with the name above.",
@@ -12020,6 +12625,16 @@ do
         Spot = "Click to glide to this card. If it was folded, it opens. The bright bead shows which card you are looking at, and a small dot means something in it is switched on.",
         Chip = "Tap to glide to this card. If it was folded, it opens. The coloured one is the card you are looking at.",
         BackBtn = "Goes back to where you were before, page and scroll position included. Press it again to go back further.",
+        ChatEnter = "Connects you to the chat. From then on the hub connects by itself when it starts, until you press Leave the Chat.",
+        ChatRoomGlobal = "Everybody who runs this hub, in every server. The red number counts what you haven't read yet.",
+        ChatRoomLocal = "Only people in your lobby or round who also run this hub. In a new server this room starts empty.",
+        ChatNewest = "Glides down to the newest message.",
+        ChatSend = "Sends your message to the open room. After each message you wait 4 seconds, and the bar below shows how long is left. Enter works too.",
+        ChatQuick = "Sends this line right away to the open room. It counts for the 4 seconds as well.",
+        ChatSaveName = "Uses the name you typed, from your next message on. 2 to 18 letters, no swearing.",
+        ChatRollName = "Picks a random name for you and uses it right away.",
+        ChatUnmute = "Lets everybody you muted talk to you again.",
+        ChatLeave = "Disconnects you. The hub stays out of the chat until you enter it again.",
         LibCode = "Paste a code somebody gave you to see that config before you take it.",
         LibSharemine = "Opens the form to share the settings you have on right now.",
         LibUploadforeveryone = "Puts your config in the public library. Texts with swearing or insults are not accepted. It asks once more before it goes out.",
@@ -12123,7 +12738,7 @@ end
         { "pillow=true", "items", "Getting a star pillow" }, { "gigi=true", "items", "At Gigi's claw machine" }, { "collect=true", "items", "Getting collectibles" }, { "tot=true", "items", "Trick or treat" },
         { "busy flags", "items", "Busy with ichor or event items" }, { "seen warning", "danger", "A Twisted has noticed you" }, { "rolling pumpkins", "danger", "Dodging pumpkins" },
         { "danger/panic", "danger", "Being chased" }, { "pickingUp", "items", "Picking up an item" }, { "pickup", "items", "Picking up items" }, { "ChaseClearWait", "danger", "Waiting until the chase is over" },
-        { "straight back to work", "travel", "Straight back to work, the hunter is still far away" }, { "hopping on", "travel", "Hopping on before somebody looks" }, { "short visit", "travel", "Sneaking in a short visit" }, { "fall ends", "wait", "A Twisted waits where the fall ends" }, { "another machine", "travel", "Changing to a safer machine" }, { "just finished", "travel", "Machine done, on to the next one" }, { "climbing", "travel", "Climbing the tree" }, { "waiting for", "items", "Waiting for another job to end" } }
+        { "straight back to work", "travel", "Straight back to work, the hunter is still far away" }, { "hopping on", "travel", "Hopping on before somebody looks" }, { "I know its rounds", "travel", "On the way to a machine that is about to be quiet" }, { "short visit", "travel", "Making a short visit while it is calm" }, { "fall ends", "wait", "A Twisted waits where the fall ends" }, { "another machine", "travel", "Changing to a safer machine" }, { "just finished", "travel", "Machine done, on to the next one" }, { "climbing", "travel", "Climbing the tree" }, { "waiting for", "items", "Waiting for another job to end" } }
     function M.look(ch, info)
         local root = ch and _q.FindFirstChild(ch, "HumanoidRootPart")
         local hum = ch and _q.FindFirstChildOfClass(ch, "Humanoid")
@@ -13833,6 +14448,24 @@ function S.termMore(c)
         local n = 30 / math.max(os.clock() - t0, 0.001)
         return ("  about %d FPS. %s"):format(n + 0.5, n >= 55 and "Smooth." or n >= 30 and "Okay." or "Ouch. Try " .. cmd("search lag"))
     end
+    function say.habits(what)
+        local L = S.Learn
+        if not L then return "  Nothing here yet." end
+        if type(what) == "string" and what:lower():find("forget", 1, true) then L.forget(); return "  Gone. My little notebook about them is empty again." end
+        if S.farmLearn == false then return "  I am not watching them. " .. cmd("on learn twisted habits") .. " changes that." end
+        local l = {}
+        for k, r in pairs(L.marks) do if k ~= "all" and k ~= "old" and r.n >= L.MIN then l[#l + 1] = { k = k, r = r } end end
+        table.sort(l, function(a, b) return a.r.mine / math.max(a.r.line, 0.1) < b.r.mine / math.max(b.r.line, 0.1) end)
+        if #l == 0 then return "  Still taking notes on how they walk. Ask me again after a floor with the farm on." end
+        local o = { "  How far off my guesses are, a few seconds ahead:" }
+        for i = 1, math.min(#l, 10) do
+            local name, r = l[i].k:gsub("Monster$", ""):gsub("(%l)(%u)", "%1 %2"), l[i].r
+            o[#o + 1] = ("  %s  %.0f studs, %s"):format(esc(name), r.mine, L.trust(l[i].k) and "I know its ways" or "too wild to trust, I play it safe")
+        end
+        local maps = L.maps()
+        if maps > 0 then o[#o + 1] = dim(("  Maps I remember: %d. "):format(maps)) .. cmd("habits forget") .. dim(" throws it all away.") end
+        return table.concat(o, "\n")
+    end
     function say.ping() local ok, p = pcall(function() return c.plr:GetNetworkPing() * 1000 end); return ok and p and ("  about %d ms. %s"):format(p + 0.5, p < 80 and "Nice and quick." or p < 160 and "Fine." or "A bit slow, keep more distance.") or "  I can't measure that here." end
 
     local timers, watch = {}, nil
@@ -14088,7 +14721,7 @@ function S.termMore(c)
             { "compare", "The newest run against the one before" }, { "best", "Your deepest run" }, { "quiet", "The line after every floor on or off" }, { "copy", "Copies the log" }, { "clear", "Empties the screen, the log stays" } } },
         { "The hub", "sliders-horizontal", { { "on ...", "Switches a feature on", "on auto hide" }, { "off ...", "Switches a feature off", "off auto hide" }, { "undo", "Takes the last switch back" }, { "features", "Everything that is on right now" }, { "search ...", "Finds a setting", "search esp" },
             { "explain ...", "What a setting does", "explain auto hide" }, { "go ...", "Opens the menu right at a setting", "go auto hide" }, { "is ...", "Is something on?", "is auto hide on" }, { "set ...", "Moves a slider", "set transparency 20" }, { "open ...", "Opens a page of the hub", "open settings" },
-            { "farm", "What the autofarm is doing" }, { "configs", "Opens your configs" }, { "color ...", "The color of the hub", "color ice" }, { "background ...", "The background of the hub", "background navy" }, { "fps", "Measures your FPS" }, { "ping", "Measures your ping" }, { "hide", "Hides the hub" } } },
+            { "farm", "What the autofarm is doing" }, { "habits", "How well I know the ways of every Twisted" }, { "configs", "Opens your configs" }, { "color ...", "The color of the hub", "color ice" }, { "background ...", "The background of the hub", "background navy" }, { "fps", "Measures your FPS" }, { "ping", "Measures your ping" }, { "hide", "Hides the hub" } } },
         { "Tools", "timer", { { "timer ...", "Calls you after some minutes", "timer 5 pizza" }, { "timers", "Timers that are running" }, { "stopwatch", "Starts and stops" }, { "note ...", "Writes something down", "note bring two bandages" }, { "notes", "Everything you wrote down" }, { "unnote ...", "Throws a note away", "unnote 1" },
             { "calc ...", "Does the math", "calc 12*7" }, { "pick ...", "Decides for you", "pick vee, astro, cosmo" }, { "roll ...", "A dice with as many sides as you like", "roll 20" }, { "flip", "Heads or tails" }, { "date", "Day and time" }, { "alias ...", "Your own short commands", "alias f = floor; near" }, { "again", "The last command once more" } } },
         { "Games", "puzzle", { { "adventure", "A whole run in text, new every time" }, { "hangman", "Guess the word" }, { "ttt", "Tic tac toe against me" }, { "guess", "Find my number" }, { "riddle", "Think!" }, { "scramble", "Which Toon is it?" }, { "math", "Five sums against the clock" }, { "type", "How fast can you type?" },
@@ -14974,18 +15607,25 @@ end
 local cages = setmetatable({}, { __mode = "k" })
 S.Core.every("free ichorling", 0.25, function()
     S.ichPriority = false
-    if not (S.autoFreeIchorling and S.autoEnabled) then return end
+    if not S.autoFreeIchorling then return end
     local root = me()
     if not root then return end
-    local owner = "u:" .. tostring(plr.UserId)
+    local id = tostring(plr.UserId)
     for _, cage in ipairs(Tags:GetTagged("DessaGoal")) do
-        local prompt = cage.Name == "IchorlingCage" and _q.GetAttribute(cage, "IchorlingOwnerKey") == owner and _q.FindFirstChild(cage, "FreeIchorlingPrompt", true)
-        if not (prompt and _q.IsA(prompt, "ProximityPrompt") and prompt.Enabled) then continue end
+        local prompt = cage.Name == "IchorlingCage" and _q.FindFirstChild(cage, "FreeIchorlingPrompt", true)
+        if not (prompt and _q.IsA(prompt, "ProximityPrompt")) then continue end
+        S.instantPrompt(prompt)
+        local key = _q.GetAttribute(cage, "IchorlingOwnerKey")
+        if not prompt.Enabled or key ~= nil and tostring(key):match("%d+") ~= id then continue end
         local pos = S.promptPos(prompt) or _q.GetPivot(cage).Position
         local c = cages[cage] or { first = tick(), last = -99 }
         cages[cage] = c
-        S.ichPriority = tick() - c.first < 90
         local reach = prompt.MaxActivationDistance or 10
+        if not S.autoEnabled then
+            if tick() - c.last > 0.4 and (root.Position - pos).Magnitude <= reach then c.last = tick(); S.promptNow(prompt) end
+            continue
+        end
+        S.ichPriority = tick() - c.first < 90
         if occupied() or S.dessaBusy or (S.dessaClaimT or 0) > tick() or S.errandUnsafeAt(pos, reach + 4, true) or handAt(pos) then return end
         busyFor()
         if tick() - c.last < 1.2 then return end
@@ -15324,22 +15964,24 @@ function S.camRelease(which)
     c.part:Destroy()
     local view = workspace.CurrentCamera
     if view then
-        view.CameraType = c.kind
+        if not (S.freeCam and S.freeCam.on) then view.CameraType = c.kind end
         view.CameraSubject = c.subject and c.subject.Parent and c.subject or (plr.Character and _q.FindFirstChildOfClass(plr.Character, "Humanoid"))
     end
 end
 function S.camHold(ch, root, hum, where, done, longest)
     local view = workspace.CurrentCamera
-    if cam or not view or view.CameraType == Enum.CameraType.Scriptable then return nil end
+    local free = S.freeCam and S.freeCam.on
+    if cam or not view or view.CameraType == Enum.CameraType.Scriptable and not free then return nil end
     local ok, at = pcall(where)
     if not (ok and at) then return nil end
     local p = Instance.new("Part")
     p.Name, p.Size, p.Transparency = "camerarepositioner", Vector3.one * 0.2, 1
     p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
     p.CFrame, p.Parent = CFrame.new(at + Vector3.new(0, 2, 0)), workspace
-    local c = { part = p, kind = view.CameraType, subject = view.CameraSubject }
+    local c = { part = p, kind = free and Enum.CameraType.Custom or view.CameraType, subject = view.CameraSubject }
     cam = c
-    view.CameraType, view.CameraSubject = Enum.CameraType.Custom, p
+    if not free then view.CameraType = Enum.CameraType.Custom end
+    view.CameraSubject = p
     local from = tick()
     task.spawn(function()
         while cam == c and hum.Health > 0 and root.Parent and plr.Character == ch and workspace.CurrentCamera == view and tick() - from < (longest or 5) do
@@ -15393,6 +16035,9 @@ local function put(root, at)
     if not pcall(R.TpTo, root, cf) then root.CFrame = cf end
 end
 local function teleported() return _q.GetAttribute(plr, "isBeingTeleported") == true end
+local caughtT = -9
+regC(plr:GetAttributeChangedSignal("isBeingTeleported"), function() if teleported() then caughtT = tick() end end)
+local EARLY = 1.5
 local function rescued(root, at)
     local p = root.Position
     if teleported() and at and (p - at).Magnitude > 12 and math.abs(p.Y - at.Y) < 25 then S.catchAt = p end
@@ -15499,6 +16144,7 @@ function S.elevGo(root, cf)
     cf = S.panicReroute(cf)
     local goal = { Parent = true, Position = cf.Position }
     if panicOn() and S.inRealElevator(root) and not S.inRealElevator(goal) then return true end
+    if S.distractBusy and not S.floorIdle() then return false end
     local floor = floorUnder(goal)
     local function at() return floor and #S.elevTenPositions() > 0 and landing(floor, true) or cf.Position end
     S.icedRelay(root, cf.Position)
@@ -15550,26 +16196,41 @@ function S.giftViaTp(model, onHold, danger, anchor, wanted)
 end
 function S.machineFallTp(root, cf, manual, abort)
     local _, hum, mine = me3()
-    if S.machineFalling or running or S.elevEscapeStarting or S.floorIdle() or mine ~= root then return false end
+    if S.machineFalling or S.distractBusy or running or S.elevEscapeStarting or S.floorIdle() or mine ~= root then return false end
     S.machineFalling = true
     S.tpSettleGen = (S.tpSettleGen or 0) + 1
     local nextLook, tendril, spot = 0, false, nil
+    local y0, aside, asideAt, asideFloor = root.Position.Y, false, nil, nil
+    local function elsewhere(down)
+        if manual or down or aside or not S.autoEnabled or not S.Plan or root.Position.Y > y0 - 12 or say3("shBusy") or S.elevEscapeBusy or S.elevGoBusy then return false end
+        local ok, g, at = pcall(S.Plan.direct, 0.6)
+        if ok and g then S.asideTo, asideAt = g, at else
+            asideFloor = S.fakeFloor(true, true)
+            if not (asideFloor and landing(asideFloor)) then return false end
+            S.asideLift = true
+        end
+        aside, S.asides = true, (S.asides or 0) + 1
+        return true
+    end
     local there = fall(root, hum, {
         to = function()
+            if aside then return asideAt or landing(asideFloor) end
             local rings = S.AD.parts()
             spot = cf.Position
             if #rings > 0 and S.AD.clearance(spot, rings) < S.ATK_ARRIVE_CLEAR then spot = S.AD.pickClearAt(spot, root.Parent, rings, S.ATK_ARRIVE_CLEAR) or spot end
             return spot
         end,
         quit = function(down)
-            if not manual and (not S.autoEnabled or say3("shBusy")) or (abort and abort() == true) or (down and (S.elevEscapeBusy or S.elevGoBusy)) then return true end
+            if not manual and (not S.autoEnabled or say3("shBusy")) or (down and (S.elevEscapeBusy or S.elevGoBusy)) then return true end
+            if aside then return false end
+            if abort and abort() == true then return not elsewhere(down) end
             if manual then return false end
             if S.tenPushBusy or S.shFleeing then return true end
             if tick() >= nextLook then
                 nextLook = tick() + 0.05
                 tendril = say3("tenThreatAt", cf.Position) or (down and say3("tenThreatNow")) or false
             end
-            return tendril
+            return tendril and not elsewhere(down)
         end,
         first = function()
             if not R.gag() then S.farmPromptFiredForGen = nil end
@@ -15577,6 +16238,8 @@ function S.machineFallTp(root, cf, manual, abort)
         end,
     })
     if not there then S.machineFalling = false end
+    if aside and not there then S.asideTo, S.asideLift = nil, nil end
+    if aside then return false end
     return there
 end
 
@@ -15590,7 +16253,7 @@ local function chased()
     return ok and n > 0 and not S.brave()
 end
 S.elevChased = chased
-function S.escReady() return not running and tick() >= cooldownUntil and S.fakeFloor(false, true) ~= nil end
+function S.escReady() return not running and not S.distractBusy and tick() >= cooldownUntil and S.fakeFloor(false, true) ~= nil end
 local safeOn
 local function arrived()
     if safeOn and not (safeOn[1] == plr.Character and chased() and onLift(_q.FindFirstChild(safeOn[1], "HumanoidRootPart"), safeOn[2])) then safeOn = nil end
@@ -15626,6 +16289,24 @@ local function escape(root, hum, floor, lift)
                         return not down and not chased() and not teleported() and root.AssemblyLinearVelocity.Y > -10
                     end,
                     landed = function()
+                        if not other and not S.machineFalling and S.Plan and teleported() and tick() - caughtT < EARLY and tick() - (askT or 0) > 0.1 then
+                            askT = tick()
+                            local ok, g, spot = pcall(S.Plan.direct, 0.2)
+                            if ok and g then
+                                other, S.directs = { gen = g, at = spot }, (S.directs or 0) + 1
+                                put(root, spot)
+                                regSpawn(function()
+                                    local from, calm = tick(), nil
+                                    while tick() - from < LAND and root.Parent and plr.Character == root.Parent and S.kite and S.kite.to == g and not S.shBusy() and not S.elevGoBusy and not S.elevEscapeBusy do
+                                        if (root.Position - spot).Magnitude > 2 and teleported() then put(root, spot) end
+                                        if teleported() then calm = nil else calm = calm or tick() end
+                                        if calm and tick() - calm >= CALM then break end
+                                        rs.Heartbeat:Wait()
+                                    end
+                                end)
+                                return true
+                            end
+                        end
                         if other or teleported() or not S.Plan then return false end
                         local ok, secs = pcall(S.Plan.straight, root.Position)
                         return ok and secs < 2
@@ -15634,7 +16315,8 @@ local function escape(root, hum, floor, lift)
                         if not other and root.Position.Y < y - 12 and tick() - (askT or 0) > 0.15 and S.Plan then
                             askT = tick()
                             local at = landing(floor)
-                            local ok, g, spot = pcall(S.Plan.refuge, at, 1)
+                            local ok, g, spot = pcall(S.Plan.direct, 0.7)
+                            if ok and g then S.directs = (S.directs or 0) + 1 else ok, g, spot = pcall(S.Plan.refuge, at, 1) end
                             if ok and g then
                                 other, S.machineFalling = { gen = g, at = spot }, true
                                 trip.first = function() S.machineFalling = false end
@@ -15697,6 +16379,7 @@ do
     end
     local wantT, want = 0, false
     function S.elevEscapeWants()
+        if S.distractBusy then return false end
         local hot = chased()
         if tick() - wantT < 0.1 and (want or not hot) then return want end
         wantT = tick()
@@ -15726,7 +16409,7 @@ function S.elevClaimPlayer(now)
     if S.shFleeing then S.shFleeing = false; S.shVelStop() end
 end
 local function tryEscape()
-    if running or S.elevEscapeStarting or tick() < cooldownUntil or not chased() or not enabled() or S.floorIdle() or arrived() then return end
+    if running or S.distractBusy or S.elevEscapeStarting or tick() < cooldownUntil or not chased() or not enabled() or S.floorIdle() or arrived() then return end
     local ch, hum, root = me3()
     if not root or S.elevInside(root) then return end
     local floor, lift = S.fakeFloor(true, true)
@@ -16511,6 +17194,12 @@ end
 
 S.STYLES = { { name = "Safe" }, { name = "Balanced", spare = 1.6 }, { name = "Fast", spare = 1.1 } }
 S.farmStyle = S.farmStyle or 2
+S.trips = S.trips or { low = 1.6, high = 3 }
+function S.tripFrom(root)
+    local high = root.Position.Y > 200
+    S.tripSecs = high and S.trips.high or S.trips.low
+    return high and "high" or "low"
+end
 S.tripSecs = S.tripSecs or 1.6
 S.KITE_MAX, S.KITE_ROOM = 2.6, 3.3
 S.BRAVE_NOT = {}
@@ -20059,7 +20748,7 @@ local function search(hold, depth, kind)
 end
 function S.safeHideEnter(root, hold, depth, kind)
     local rolling, now = kind == "pumpkin", tick()
-    if not S.safeHide or kind == "decode" then return false end
+    if not S.safeHide or kind == "decode" or S.distractBusy then return false end
     if S.saferHide and (_q.GetAttribute(plr, "isBeingTeleported") == true or now < (S.tpHoldUntil or 0)) then return false end
     if S.elevEscapeBusy or S.frontBusy or now < (S.pillowPrioUntil or 0) or panic() or say("elevEscapeWants") then return false end
     if not rolling then
@@ -22579,6 +23268,345 @@ do
         end
     end)
 end
+local function learn()
+local L = { TICK = 0.2, CELL = 6, NEAR = 4.5, MOST = 10, MIN = 6, BETTER = 0.85, SHARE = 0.45, KEEP = 500, MAPS = 24 }
+S.Learn = L
+local Http = game:GetService("HttpService")
+local X, Z, T, W, NEXT, PREV, SEG, WHO, OLD, cells
+local lines, segs = 0, 0
+local now_ = setmetatable({}, { __mode = "k" })
+local memo = setmetatable({}, { __mode = "k" })
+local room, base
+local function clean()
+    X, Z, T, W, NEXT, PREV, SEG, WHO, OLD, cells = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    lines, segs = 0, 0
+    table.clear(now_); table.clear(memo)
+end
+clean()
+local function cellOf(x, z) return math.floor(x / L.CELL) * 8192 + math.floor(z / L.CELL) end
+local function write(x, z, who, prev, seg, old)
+    lines += 1
+    X[lines], Z[lines], T[lines], W[lines], NEXT[lines], PREV[lines], SEG[lines], WHO[lines], OLD[lines] = x, z, tick(), 0, 0, prev or 0, seg, who, old or false
+    if prev then NEXT[prev] = lines end
+    local c = cellOf(x, z)
+    local list = cells[c]
+    if not list then list = {}; cells[c] = list end
+    list[#list + 1] = lines
+    return lines
+end
+local function calm(m)
+    if _q.GetAttribute(m, "Chasing") == true or _q.GetAttribute(m, "Alerted") == true or _q.GetAttribute(m, "Attacking") == true then return false end
+    local v = _q.FindFirstChild(m, "ChasingValue")
+    return not (v and _q.IsA(v, "ObjectValue") and v.Value ~= nil)
+end
+local function back(id, far)
+    local left = far
+    while PREV[id] ~= 0 do
+        local p = PREV[id]
+        left -= math.sqrt((X[p] - X[id]) ^ 2 + (Z[p] - Z[id]) ^ 2)
+        id = p
+        if left <= 0 then return id end
+    end
+    return nil
+end
+
+local function alike(m, at)
+    local me = now_[m]
+    if not me then return nil end
+    local id = me.id
+    local a, b = back(id, 5), back(id, 16)
+    if not a then return nil end
+    local dx, dz = X[id] - X[a], Z[id] - Z[a]
+    local d = math.sqrt(dx * dx + dz * dz)
+    if d < 1 then return nil end
+    dx, dz = dx / d, dz / d
+    local found, late = {}, tick() - 2.5
+    local cx, cz = math.floor(at.X / L.CELL), math.floor(at.Z / L.CELL)
+    for i = cx - 1, cx + 1 do
+        for j = cz - 1, cz + 1 do
+            for _, q in ipairs(cells[i * 8192 + j] or {}) do
+                local off = math.sqrt((X[q] - at.X) ^ 2 + (Z[q] - at.Z) ^ 2)
+                if off <= L.NEAR and NEXT[q] ~= 0 and (T[q] < late or OLD[q]) and (me.stood < 0.6 or W[q] + 0.4 >= me.stood) then
+                    local qa = back(q, 5)
+                    if qa then
+                        local ex, ez = X[q] - X[qa], Z[q] - Z[qa]
+                        local e = math.sqrt(ex * ex + ez * ez)
+                        local same = e > 1 and (ex * dx + ez * dz) / e or -1
+                        if same > 0.7 then
+                            local far = 12
+                            local qb = b and back(q, 16)
+                            if qb then far = math.min(math.sqrt((X[qb] - X[b]) ^ 2 + (Z[qb] - Z[b]) ^ 2), 24) end
+                            local w = 1 / (1 + off / 2 + far / 5 + (1 - same) * 3)
+                            if SEG[q] == me.seg or WHO[q] == m then w *= 2 elseif WHO[q] == m.Name then w *= 1.3 end
+                            found[#found + 1] = { id = q, w = w }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    table.sort(found, function(p, q) return p.w > q.w end)
+    local fresh, old = {}, {}
+    for _, f in ipairs(found) do
+        local list, twice = OLD[f.id] and old or fresh, false
+        if #list < L.MOST then
+            for _, g in ipairs(list) do
+                if SEG[g.id] == SEG[f.id] and math.abs(T[g.id] - T[f.id]) < 3 and math.abs(g.id - f.id) < 60 then twice = true break end
+            end
+            if not twice then list[#list + 1] = f end
+        end
+    end
+    if #fresh >= 1 then return fresh, false end
+    if #old >= 1 then return old, true end
+    return nil
+end
+local function follow(id, t, me, at)
+    local v = math.max(me.speed, 4)
+    local ox, oz = at.X - X[id], at.Z - Z[id]
+    local left = t - math.max(W[id] - me.stood, 0)
+    local dx, dz, x, z = 0, 0, X[id], Z[id]
+    while left > 0 do
+        local n = NEXT[id]
+        if n == 0 then return nil end
+        local ex, ez = X[n] - X[id], Z[n] - Z[id]
+        local d = math.sqrt(ex * ex + ez * ez)
+        if d > 0.01 then dx, dz = ex / d, ez / d end
+        if d / v > left then x, z = X[id] + dx * v * left, Z[id] + dz * v * left; left = 0
+        else left -= d / v + W[n]; id = n; x, z = X[n], Z[n] end
+    end
+    local keep = math.max(0, 1 - t / 1.5)
+    return x + ox * keep, z + oz * keep, dx, dz
+end
+function L.guess(m, at, t)
+    local me = now_[m]
+    if not me or tick() - me.t > 1 then return nil end
+    local c = memo[m]
+    if not c or c.line ~= lines or tick() - c.t > L.TICK then
+        local list, old = alike(m, at)
+        c = { t = tick(), line = lines, list = list, old = old, at = {} }
+        memo[m] = c
+    end
+    if not c.list then return nil end
+    local got = c.at[t]
+    if got == nil then
+        local out, sum = {}, 0
+        for _, f in ipairs(c.list) do
+            local x, z, dx, dz = follow(f.id, t, me, at)
+            if x then
+                sum += f.w
+                local near
+                for _, o in ipairs(out) do if (o.x - x) ^ 2 + (o.z - z) ^ 2 < 16 and o.dx * dx + o.dz * dz > 0.7 then near = o break end end
+                if near then near.w += f.w else out[#out + 1] = { x = x, z = z, dx = dx, dz = dz, w = f.w } end
+            end
+        end
+        for _, o in ipairs(out) do o.w /= sum end
+        got = #out > 0 and out or false
+        c.at[t] = got
+    end
+    return got or nil, c.old
+end
+
+L.marks = L.marks or {}
+local tests = {}
+local function mark(k, line, mine)
+    local r = L.marks[k]
+    if not r then r = { n = 0, line = line, mine = mine }; L.marks[k] = r end
+    r.n += 1
+    local a = math.max(0.06, 1 / r.n)
+    r.line += (line - r.line) * a
+    r.mine += (mine - r.mine) * a
+end
+local function good(r) return r ~= nil and r.n >= L.MIN and r.mine < r.line * L.BETTER end
+function L.trust(name, old)
+    if S.farmLearn == false then return false end
+    if old then return good(L.marks.old) end
+    local r = L.marks[name]
+    if r and r.n >= L.MIN then return good(r) end
+    return good(L.marks.all)
+end
+L.STEP, L.STEPS = 0.4, 35
+function L.ahead(m, at)
+    if S.farmLearn == false or not now_[m] then return nil end
+    local list, old = L.guess(m, at, 2.2)
+    if not list or not L.trust(m.Name, old) then return nil end
+    local c, me = memo[m], now_[m]
+    if c.walks then return c.walks end
+    local out, sum, v = {}, 0, math.max(me.speed, 4)
+    for _, f in ipairs(c.list) do
+        local id, wait = f.id, math.max(W[f.id] - me.stood, 0)
+        local x, z, dx, dz, walk = X[id], Z[id], 0, 0, { w = f.w }
+        local ox, oz, stop = at.X - x, at.Z - z, false
+        for n = 1, L.STEPS do
+            local left = L.STEP
+            while left > 1e-4 do
+                if wait > 0 then
+                    local d = math.min(wait, left)
+                    wait -= d; left -= d
+                else
+                    local to = NEXT[id]
+                    if to == 0 then stop = true break end
+                    local ex, ez = X[to] - x, Z[to] - z
+                    local d = math.sqrt(ex * ex + ez * ez)
+                    if d > 0.01 then dx, dz = ex / d, ez / d end
+                    if d / v > left then x += dx * v * left; z += dz * v * left; left = 0
+                    else left -= d / v; id = to; x, z, wait = X[to], Z[to], W[to] end
+                end
+            end
+            if stop then break end
+            local keep = math.max(0, 1 - n * L.STEP / 1.5)
+            walk[n] = { x + ox * keep, z + oz * keep, dx, dz }
+        end
+        if #walk > 0 then out[#out + 1] = walk; sum += f.w end
+    end
+    for _, w in ipairs(out) do w.w /= sum end
+    c.walks = #out > 0 and out or nil
+    return c.walks
+end
+function L.at(m, at, t)
+    if S.farmLearn == false or not now_[m] then return nil end
+    local list, old = L.guess(m, at, t)
+    return list and L.trust(m.Name, old) and list or nil
+end
+local function quiz(m, at, me)
+    if tick() - (me.quizT or 0) < 1 or me.speed < 3 then return end
+    me.quizT = tick()
+    for _, t in ipairs({ 2.2, 4 }) do
+        local list, old = L.guess(m, at, t)
+        if list and #tests < 200 then
+            local trk = S.shMonTrk and S.shMonTrk[m]
+            tests[#tests + 1] = { m = m, due = tick() + t, seg = me.seg, list = list, old = old, x = at.X + (trk and trk.vx or 0) * t, z = at.Z + (trk and trk.vz or 0) * t }
+        end
+    end
+end
+local function check()
+    for i = #tests, 1, -1 do
+        local q = tests[i]
+        if tick() >= q.due then
+            table.remove(tests, i)
+            local me = now_[q.m]
+            if me and me.seg == q.seg and tick() - q.due < 0.5 then
+                local x, z, off = me.x, me.z, 0
+                for _, g in ipairs(q.list) do off += g.w * math.sqrt((g.x - x) ^ 2 + (g.z - z) ^ 2) end
+                local line = math.sqrt((q.x - x) ^ 2 + (q.z - z) ^ 2)
+                if q.old then mark("old", line, off) else mark(q.m.Name, line, off); mark("all", line, off) end
+            end
+        end
+    end
+end
+
+local shelf, dirty = {}, false
+local file = "Scrap's Mediocre Hub/twisted_habits.json"
+pcall(function()
+    if not (isfile and readfile and isfile(file)) then return end
+    local data = Http:JSONDecode(readfile(file))
+    if type(data) ~= "table" or data.v ~= 1 or type(data.maps) ~= "table" then return end
+    for name, e in pairs(data.maps) do
+        if type(name) == "string" and type(e) == "table" and type(e.p) == "table" and #e.p % 4 == 0 and #e.p <= L.KEEP * 4 then
+            local fine = true
+            for _, n in ipairs(e.p) do if type(n) ~= "number" or n ~= n or math.abs(n) > 5000 then fine = false break end end
+            if fine then shelf[name] = { t = tonumber(e.t) or 0, p = e.p } end
+        end
+    end
+end)
+local function keep()
+    if not (room and base) or lines < 60 then return end
+    local out, n = {}, 0
+    for id = lines, 1, -1 do
+        if NEXT[id] == 0 and PREV[id] ~= 0 and not OLD[id] and n < L.KEEP then
+            local walk, q, wait = {}, id, 0
+            while q ~= 0 do
+                local last = walk[#walk]
+                wait += W[q]
+                if not last or PREV[q] == 0 or (X[q] - last.x) ^ 2 + (Z[q] - last.z) ^ 2 >= 9 then walk[#walk + 1] = { x = X[q], z = Z[q], w = wait }; wait = 0 end
+                q = PREV[q]
+            end
+            if #walk >= 5 then
+                for i = #walk, 1, -1 do
+                    if n >= L.KEEP then break end
+                    local p = base:PointToObjectSpace(Vector3.new(walk[i].x, base.Position.Y, walk[i].z))
+                    n += 1
+                    local r = #out
+                    out[r + 1], out[r + 2], out[r + 3], out[r + 4] = math.floor(p.X * 10 + 0.5) / 10, math.floor(p.Z * 10 + 0.5) / 10, math.floor(math.min(walk[i].w, 60) * 10 + 0.5) / 10, i == #walk and 1 or 0
+                end
+            end
+        end
+    end
+    if n < 20 then return end
+    shelf[room] = { t = os.time(), p = out }
+    local names = {}
+    for name in pairs(shelf) do names[#names + 1] = name end
+    table.sort(names, function(a, b) return shelf[a].t > shelf[b].t end)
+    for i = L.MAPS + 1, #names do shelf[names[i]] = nil end
+    dirty = true
+end
+local function save()
+    if not dirty then return end
+    dirty = false
+    pcall(function() if writefile then writefile(file, Http:JSONEncode({ v = 1, maps = shelf })) end end)
+end
+local function open()
+    local e = shelf[room]
+    if not e then return end
+    local prev
+    for i = 1, #e.p, 4 do
+        if e.p[i + 3] == 1 then segs += 1; prev = nil end
+        local at = base:PointToWorldSpace(Vector3.new(e.p[i], 0, e.p[i + 1]))
+        prev = write(at.X, at.Z, "", prev, segs, true)
+        W[prev] = e.p[i + 2]
+    end
+end
+function L.forget()
+    table.clear(shelf); table.clear(L.marks); clean()
+    dirty = true
+    save()
+end
+
+local mapObj
+local function sameMap()
+    local cr = _q.FindFirstChild(workspace, "CurrentRoom")
+    local r = cr and _q.FindFirstChildWhichIsA(cr, "Model")
+    if r == mapObj then return r ~= nil end
+    keep(); save()
+    clean(); table.clear(tests)
+    mapObj, room, base = r, r and r.Name or nil, r and _q.GetPivot(r) or nil
+    if r then pcall(open) end
+    return r ~= nil
+end
+S.Core.every("twisted habits", L.TICK, function()
+    if not sameMap() then return end
+    check()
+    if lines > 20000 then keep(); clean(); table.clear(tests); pcall(open) end
+    for _, e in ipairs(Cache.monsterPositions) do
+        local m, h = e.model, e.livePart
+        if m and m.Parent and h and h.Parent and e.farmEligible then
+            local at, me = h.Position, now_[m]
+            if not calm(m) then now_[m] = nil; memo[m] = nil
+            else
+                local d = me and math.sqrt((at.X - me.x) ^ 2 + (at.Z - me.z) ^ 2) or 0
+                local dt = me and tick() - me.t or 0
+                if not me or d > 14 or dt > 1.2 then
+                    segs += 1
+                    now_[m] = { id = write(at.X, at.Z, m, nil, segs), speed = me and me.speed or 10, stood = 0, seg = segs, x = at.X, z = at.Z, t = tick() }
+                    memo[m] = nil
+                else
+                    me.t = tick()
+                    if d < 0.35 then me.stood += dt; W[me.id] += dt
+                    else
+                        if me.stood < 0.1 and dt > 0.05 then me.speed += (d / dt - me.speed) * 0.25 end
+                        me.stood, me.x, me.z = 0, at.X, at.Z
+                        me.id = write(at.X, at.Z, m, me.id, me.seg)
+                    end
+                    quiz(m, at, me)
+                end
+            end
+        end
+    end
+end, function() return S.farmLearn ~= false and (S.autoEnabled == true or lines > 0) and not R.isR end)
+function L.lines() return lines end
+function L.maps() local n = 0; for _ in pairs(shelf) do n += 1 end return n end
+end
+learn()
+
 local DoNormalAutoFarm, TryWasteHeal
 local function farm()
 local function why(text) S.farmWhy, S.farmWhyT = text, tick() end
@@ -22611,7 +23639,7 @@ local function reason(root, gen, danger, panic, pumpkin)
     if tick() - (S.shLastExit or -9) < 6 and not S.brave() and S.shDetClear(root.Position) == false then return "recently left safe hide and detector not clear" end
     if S.shBusy() then return "S.shBusy() is true (safe hide busy)" end
     if S.ichPriority or S.ichBusy() or S.eventPrioBusy() then
-        local stop = S.ichPriority and S.ichPreemptGen ~= false and tick() - (S.ichGenStopT or 0) > 0.6
+        local stop = (S.ichPriority or S.dessaBusy) and S.ichPreemptGen ~= false and tick() - (S.ichGenStopT or 0) > 0.6
         if stop then S.ichGenStopT = tick() end
         return "busy with an event or ichor", stop
     end
@@ -22651,15 +23679,23 @@ local function go(root, gen, mirror)
     Cache.lastPositionedFarm, S.farmPromptFiredForGen = gen, nil
     local from, far = tick(), (root.Position - placeOf(gen)).Magnitude > 40
     if far then
+        local which = S.tripFrom(root)
         task.spawn(function()
             while tick() - from < 5 and gen.Parent do
-                if R.gag() == gen then S.tripSecs = math.clamp(S.tripSecs * 0.7 + (tick() - from) * 0.3, 0.8, 3); return end
+                if R.gag() == gen then S.trips[which] = math.clamp(S.trips[which] * 0.7 + (tick() - from) * 0.3, 0.8, which == "high" and 4.5 or 3); return end
                 if S.elevEscapeBusy or S.shActive then return end
                 task.wait(0.05)
             end
         end)
     end
+    S.asideTo, S.asideLift = nil, nil
     TeleportToGenSimple(root, gen, mirror)
+    if S.asideLift then forget(); return end
+    if S.asideTo then
+        gen = S.asideTo
+        Cache.lastPositionedFarm = gen
+        S.Plan.went(gen)
+    end
     if S.shBusy() then Cache.lastPositionedFarm = nil; return end
     S.genClaimT = tick()
     if gen.Parent and R.gag() ~= gen then
@@ -22837,7 +23873,7 @@ function Plan.gate()
     return false
 end
 
-Plan.AHEAD, Plan.TRIP = { 0.9, 1.5, 2.2, 3, 4, 5.5, 7 }, 1
+Plan.AHEAD, Plan.TRIP, Plan.LINE, Plan.CALM = { 0.9, 1.5, 2.2, 3, 4, 5.5, 7, 9, 11.5, 14 }, 1, 7, 14
 local stands = setmetatable({}, { __mode = "k" })
 function Plan.spot(g)
     if R.gag() == g then
@@ -22853,15 +23889,34 @@ function Plan.spot(g)
     return s.at
 end
 local fore = setmetatable({}, { __mode = "k" })
+local function looksAt(eyes, pos, look, at)
+    local to = at - pos
+    local d = to.Magnitude
+    if d > (eyes and eyes.vis or 42) + 3 then return false end
+    if eyes and d > eyes.inst + 3 then
+        local flat = Vector3.new(to.X, 0, to.Z)
+        if look.Magnitude > 0.5 and flat.Magnitude > 1 and flat.Unit:Dot(look) < eyes.cone - 0.12 then return false end
+    end
+    return d < 12 or S.losClear(pos, at)
+end
 local function notices(e, at, t)
     local live = e.livePart and e.livePart.Parent and e.livePart
     local from = live and live.Position or e.pos
     local trk = S.shMonTrk and S.shMonTrk[e.model]
     local v = trk and Vector3.new(trk.vx, 0, trk.vz) or Vector3.zero
+    local eyes = S.eyesOf(e.model.Name)
+    local known = t > 1 and S.Learn and S.Learn.at(e.model, from, t) or nil
+    if known then
+        local share = 0
+        for _, g in ipairs(known) do
+            if looksAt(eyes, Vector3.new(g.x, from.Y, g.z), Vector3.new(g.dx, 0, g.dz), at) then share += g.w end
+        end
+        return share >= S.Learn.SHARE
+    end
+    if t > Plan.LINE then return false end
     local pos = from + v * t
     local to = at - pos
     local d = to.Magnitude
-    local eyes = S.eyesOf(e.model.Name)
     if d > (eyes and eyes.vis or 42) + 3 then return false end
     if eyes and d > eyes.inst + 3 then
         local look = v.Magnitude > 2 and v.Unit or live and live.CFrame.LookVector or nil
@@ -22876,6 +23931,14 @@ local function grace(e, at, t)
     if not spare then return 0 end
     local live, trk = e.livePart and e.livePart.Parent and e.livePart, S.shMonTrk and S.shMonTrk[e.model]
     local pos = (live and live.Position or e.pos) + (trk and Vector3.new(trk.vx, 0, trk.vz) or Vector3.zero) * t
+    local known = t > 1 and S.Learn and S.Learn.at(e.model, live and live.Position or e.pos, t) or nil
+    if known then
+        local near = math.huge
+        for _, g in ipairs(known) do
+            local p = Vector3.new(g.x, pos.Y, g.z)
+            if g.w >= 0.1 and (p - at).Magnitude < near then near, pos = (p - at).Magnitude, p end
+        end
+    end
     local info = S.FP.info(e.model.Name)
     return math.clamp(((pos - at).Magnitude - info.kill) / (info.run * 1.08) - spare, 0, 5)
 end
@@ -22918,21 +23981,23 @@ function Plan.seenIn(g)
     return v
 end
 
+Plan.BURN, Plan.BURN_MAX = 12, 40
 Plan.burnt, Plan.burns = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 local wasChased, wentTo, burnT = 0, nil, -9
 function Plan.burn()
     if not (wentTo and wentTo.Parent) or tick() - (S.genClaimT or 0) >= 5 or tick() - burnT < 1 then return end
     burnT = tick()
     Plan.burns[wentTo] = (Plan.burns[wentTo] or 0) + 1
-    Plan.burnt[wentTo] = tick() + math.min(12 * Plan.burns[wentTo], 40)
+    Plan.burnt[wentTo] = tick() + math.min(Plan.BURN * Plan.burns[wentTo], Plan.BURN_MAX)
 end
 regC(plr:GetAttributeChangedSignal("ChaseCount"), function()
     local n = R.gcc and R.gcc() or tonumber(_q.GetAttribute(plr, "ChaseCount")) or 0
     if n > 0 and wasChased == 0 and not S.brave() then Plan.burn() end
     wasChased = n
 end)
-function Plan.went(g) wentTo = g end
+function Plan.went(g) wentTo = g; if Plan.leave then Plan.leave() end end
 
+Plan.NEED, Plan.SHORT_MIN = 1, 2.9
 Plan.SHORT_AFTER, Plan.SHORT_SECS, Plan.SHORT_SEES, Plan.SHORT_BRAVE, Plan.SHORT_GAP = 1.2, 1.5, 40, 1.5, 1.4
 function Plan.watched(g, stay)
     local at, more = placeOf(g), stay and 3 or 9
@@ -22961,18 +24026,85 @@ function Plan.watched(g, stay)
     return false
 end
 function Plan.shortOk(g)
-    if not (g and g.Parent) or (Plan.burnt[g] or 0) > tick() then return false end
+    if not (g and g.Parent) then return false end
+    local gap = Plan.gap(g)
+    if (Plan.burnt[g] or 0) > tick() and not (gap and gap >= Plan.GAP_BURNT) then return false end
     local at = placeOf(g)
     if #S.getThreatPartsNear(at, 45) > 0 or S.elevTenNear(at) or S.pumpkinThreat(at, 45) or S.fireStop and S.monInDetector(at) then return false end
+    if gap and gap >= Plan.GAP * (Plan.short == g and 0.5 or 1) then return true end
     local quiet = Plan.seenIn(g)
     if quiet < S.tripSecs + Plan.SHORT_BRAVE then return false end
     if (S.STYLES[S.farmStyle] or S.STYLES[2]).spare then
         local ok, known = pcall(Plan.trusted, g)
         if ok and known and Plan.straight(Plan.spot(g)) > Plan.SHORT_GAP then return true end
     end
-    if quiet < 2.9 then return false end
+    if quiet < Plan.SHORT_MIN then return false end
     local ok, seen = pcall(Plan.watched, g)
     return ok and not seen
+end
+Plan.GAP, Plan.GAP_BURNT, Plan.FAR, Plan.BLIND = 4.5, 7, 150, 7.5
+local gaps, goneT = setmetatable({}, { __mode = "k" }), -99
+function Plan.gap(g)
+    if not S.Learn or S.farmLearn == false then return nil end
+    local f = gaps[g]
+    if f and tick() - f.t < 0.2 then return f.v end
+    local at, v = Plan.spot(g), 99
+    local on = (wentTo == g and tick() - goneT < S.tripSecs + 1.5) and tick() - goneT or 0
+    local root = plr.Character and plr.Character.PrimaryPart
+    local here = root ~= nil and (root.Position - at).Magnitude < 12
+    local land_ = here and 0.3 or math.max(S.tripSecs - on, 0.3)
+    for _, e in ipairs(Cache.monsterPositions) do
+        local m = e.model
+        if m.Parent and (e.farmEligible or not R.mons[m.Name]) then
+            local from = e.livePart and e.livePart.Parent and e.livePart.Position or e.pos
+            local d = (from - at).Magnitude
+            if d < Plan.FAR then
+                local info, eyes = S.FP.info(m.Name), S.eyesOf(m.Name)
+                if info.lethal or not eyes or not e.farmEligible or Plan.shunned(e, at) then v = nil break end
+                local known, step = S.Learn.ahead(m, from), S.Learn.STEP
+                if known then
+                    for n = math.max(1, math.floor((land_ - 0.3) / step)), S.Learn.STEPS do
+                        local t = n * step
+                        if t - land_ >= v then break end
+                        local share, left = 0, 0
+                        for _, w in ipairs(known) do
+                            local q = w[n]
+                            if q then
+                                left += w.w
+                                local p = Vector3.new(q[1], from.Y, q[2])
+                                if (p - at).Magnitude < 22 or looksAt(eyes, p, Vector3.new(q[3], 0, q[4]), at) then share += w.w end
+                            end
+                        end
+                        if left < 0.5 or share >= S.Learn.SHARE * left then v = math.max(t - land_, 0) break end
+                    end
+                else
+                    for _, t in ipairs(Plan.AHEAD) do
+                        if t - land_ >= v then break end
+                        if t >= land_ - 0.35 and (t > Plan.BLIND or notices(e, at, t)) then v = math.max(math.min(t, Plan.BLIND) - land_, 0) break end
+                    end
+                end
+                if not v or v <= 0 then break end
+            end
+        end
+    end
+    gaps[g] = { t = tick(), v = v }
+    return v
+end
+function Plan.leave() goneT = tick() end
+local function gapVisit(root)
+    if S.farmShort == false or not S.safeHide then return nil end
+    local best, top
+    for _, g in ipairs(Cache.genList) do
+        if S.genFree(g, true, true) and Plan.shortOk(g) then
+            local gap = Plan.gap(g)
+            if gap and gap >= Plan.GAP then
+                local have, need = GetCachedGenStats(g)
+                local v = math.min(gap, 12) + (need > 0 and have / need or 0) * 4 + Plan.wish(g) / 10
+                if not top or v > top then best, top = g, v end
+            end
+        end
+    end
+    return best
 end
 local function shortVisit(root)
     local best, top
@@ -23007,7 +24139,7 @@ local function choose(root)
     local list, marks = {}, {}
     local patient = Plan.idleT ~= nil and tick() - Plan.idleT > (S.farmPatience or 10)
     for _, g in ipairs(Cache.genList) do
-        if S.genFree(g, true) and (patient or Plan.seenIn(g) > 1 + S.tripSecs) then
+        if S.genFree(g, true) and (patient or Plan.seenIn(g) > Plan.NEED + S.tripSecs) then
             list[#list + 1] = g
             local ok, v = pcall(score, root, g)
             marks[g] = ok and v or 0
@@ -23021,7 +24153,7 @@ local function choose(root)
     for _, g in ipairs(list) do
         local v = marks[g]
         if (S.genAvoid[g] or 0) > tick() then v -= 1e4 end
-        v += math.min(Plan.seenIn(g), 8) * 8
+        v += math.min(Plan.seenIn(g), Plan.CALM) * 8
         if S.extractTreadmillsFirst and S.genTreadmillFree(g) then v += 1e3 end
         if not top or v > top then best, top = g, v end
     end
@@ -23077,7 +24209,7 @@ function Plan.hopAway(root, gen)
     for _, g in ipairs(Cache.genList) do
         if g ~= gen and S.genFree(g) and Plan.seenIn(g) >= Plan.HOP_TO + S.tripSecs and (not hunted or Plan.room(placeOf(g)) >= S.KITE_ROOM) then
             local ok, v = pcall(score, root, g)
-            v = (ok and v or 0) + math.min(Plan.seenIn(g), 8) * 8
+            v = (ok and v or 0) + math.min(Plan.seenIn(g), Plan.CALM) * 8
             if not top or v > top then best, top = g, v end
         end
     end
@@ -23116,6 +24248,22 @@ function Plan.refuge(at, part)
     end
     if best then return best, Plan.spot(best) end
 end
+function Plan.direct(part)
+    local now, style, root = tick(), S.STYLES[S.farmStyle] or S.STYLES[2], plr.Character and plr.Character.PrimaryPart
+    if not (root and style.spare and S.farmHop ~= false and S.safeHide and S.saferHide and S.autoEnabled) or S.autoDistract or S.distractBusy or S.icedOver() or IsPanicActive() then return nil end
+    if S.ichPriority or S.eventPrioBusy() or S.presentBusy or S.tokenBusy or S.snowBusy or S.dessaBusy or S.pickingUp or S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy
+        or S.encounterActive or R.idso() or R.icv() or #S.rollingPumpkins() > 0 then return nil end
+    local best, top
+    local hunted = R.gcc() > 0
+    for _, g in ipairs(Cache.genList) do
+        if S.genFree(g) and (Plan.burnt[g] or 0) <= now and Plan.seenIn(g) >= Plan.HOP_TO + S.trips.low * (part or 1) and (not hunted or Plan.room(placeOf(g)) >= S.KITE_ROOM) and not S.tpDetBlocked(placeOf(g)) then
+            local ok, v = pcall(score, root, g)
+            v = (ok and v or 0) + math.min(Plan.seenIn(g), Plan.CALM) * 8
+            if not top or v > top then best, top = g, v end
+        end
+    end
+    if best then return best, Plan.spot(best) end
+end
 Plan.SLIP_CD, Plan.SLIP_STAY = 1, 0.25
 local onLiftT, slipT = nil, -9
 function Plan.slipOut(root)
@@ -23132,7 +24280,7 @@ function Plan.slipOut(root)
     for _, g in ipairs(Cache.genList) do
         if S.genFree(g) and (Plan.burnt[g] or 0) <= now and Plan.seenIn(g) >= Plan.HOP_TO + S.tripSecs and Plan.room(placeOf(g)) >= S.KITE_ROOM then
             local ok, v = pcall(score, root, g)
-            v = (ok and v or 0) + math.min(Plan.seenIn(g), 8) * 8
+            v = (ok and v or 0) + math.min(Plan.seenIn(g), Plan.CALM) * 8
             if not top or v > top then best, top = g, v end
         end
     end
@@ -23156,6 +24304,7 @@ local function squirmReady()
 end
 function DoNormalAutoFarm(root, base, danger, panic, _, gen, pumpkin)
     if not S.autoEnabled or not root then return end
+    S.tripFrom(root)
     if not gen and not panic then
         local trip = S.kite
         if trip and trip.to.Parent and (Plan.spot(trip.to) - root.Position).Magnitude < 10 and not S.elevEscapeBusy and not S.shBusy() and S.brave() then
@@ -23194,6 +24343,16 @@ function DoNormalAutoFarm(root, base, danger, panic, _, gen, pumpkin)
     if best then Plan.idleT = nil else
         Plan.idleT = Plan.idleT or tick()
         if tick() - Plan.idleT > Plan.SHORT_AFTER and S.safeHide and S.farmShort ~= false then best = shortVisit(root); Plan.short = best end
+        if not best then
+            best = gapVisit(root)
+            if best then
+                Plan.short, Plan.idleT, S.noGenTPd = best, nil, false
+                S.gapTrips = (S.gapTrips or 0) + 1
+                why("I know its rounds: the way is about to be free")
+                Plan.went(best); go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false)
+                return
+            end
+        end
         if best then why("a short visit, nobody is close right now"); S.noGenTPd = false; S.shorts = (S.shorts or 0) + 1; Plan.went(best); go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false); return end
     end
     S.noGenTPd = best == nil
@@ -24854,11 +26013,112 @@ S.distractBoot = function(E)
         pad.CanCollide = true
     end
     local lastPut
+    D.way = { FREE = 7.5, HOLD = 0.1, DEEP = 100, til = 0 }
+    function D.way.gap(a, b)
+        local v, low = b - a, math.huge
+        local len = v:Dot(v)
+        for _, y in ipairs(D.way.all()) do
+            if y.h.Parent then
+                local m = y.h.AssemblyLinearVelocity
+                m = Vector3.new(m.X, 0, m.Z)
+                if m.Magnitude > 40 then m = m.Unit * 40 end
+                for i = 0, 3 do
+                    local z = y.h.Position + m * (i * 0.15)
+                    local k = len > 0 and math.clamp((z - a):Dot(v) / len, 0, 1) or 0
+                    low = math.min(low, (a + v * k - z).Magnitude - (D.way.kills(y.m) and 12 or 0))
+                end
+            end
+        end
+        local fx, fz = v.X, v.Z
+        local fl = fx * fx + fz * fz
+        for _, z in ipairs(D.way.thorns and D.way.thorns() or {}) do
+            local k = fl > 1 and math.clamp(((z.X - a.X) * fx + (z.Z - a.Z) * fz) / fl, 0, 1) or 0
+            local y0, y1 = math.min(a.Y, b.Y), math.max(a.Y, b.Y)
+            if fl > 1 then local h = a.Y + v.Y * k; y0, y1 = h, h end
+            if y1 > z.Y - 45 and y0 < z.Y + 30 then
+                low = math.min(low, Vector2.new(a.X + fx * k - z.X, a.Z + fz * k - z.Z).Magnitude - 20 + D.way.FREE)
+            end
+        end
+        return low
+    end
+    function D.way.across(from, to)
+        local straight = D.way.gap(from, to)
+        if straight >= D.way.FREE or (D.way.bends or 0) >= 2 then D.way.bends = 0; return to, false end
+        local v = to - from
+        local n = Vector3.new(-v.Z, 0, v.X)
+        n = n.Magnitude > 1 and n.Unit or Vector3.xAxis
+        local best, most = nil, straight
+        for _, part in ipairs({ 0.5, 0.25, 0.75 }) do
+            for _, side in ipairs({ 30, -30, 55, -55, 90, -90 }) do
+                local q = from + v * part + n * side
+                local g = math.min(D.way.gap(from, q), D.way.gap(q, to))
+                if g > most then best, most = q, g end
+            end
+            if most >= D.way.FREE then break end
+        end
+        if not best then D.way.bends = 0; return to, false end
+        D.way.bends = (D.way.bends or 0) + 1
+        D.way.detours = (D.way.detours or 0) + 1
+        return best, true
+    end
+    function D.way.clear(from, p)
+        local far = D.way.tendril
+        if not far or far(p) >= 20 then return p end
+        local best, most = p, far(p)
+        for r = 12, 48, 12 do
+            for k = 0, 7 do
+                local q = p + Vector3.new(math.cos(k * math.pi / 4) * r, 0, math.sin(k * math.pi / 4) * r)
+                local g = far(q)
+                if g > most and D.way.gap(from, q) >= D.way.FREE then best, most = q, g end
+            end
+            if most >= 20 then break end
+        end
+        return best
+    end
+    function D.way.down(from, p, floor)
+        local best = D.way.clear(from, p)
+        local most = D.way.gap(from, best)
+        if most >= D.way.FREE then return best end
+        for _, r in ipairs({ 30, 70, 110, 150 }) do
+            for k = 0, 11 do
+                local a = k * math.pi / 6
+                local q = Vector3.new(from.X + math.cos(a) * r, floor - 50, from.Z + math.sin(a) * r)
+                local g = D.way.gap(from, q)
+                if g > most and (not D.way.tendril or D.way.tendril(q) >= 20) then best, most = q, g end
+            end
+            if most >= D.way.FREE + 2 then break end
+        end
+        return best
+    end
+    function D.way.go(root, at)
+        local now, here = os.clock(), D.way.at
+        if not here or (root.Position - here).Magnitude > 15 then here, D.way.til = root.Position, 0 end
+        if now < D.way.til then return here end
+        local last = here
+        if D.way.under and (D.way.under - at).Magnitude < 25 then D.way.under = at end
+        if (at - here).Magnitude < 12 or D.way.gap(here, at) >= D.way.FREE then return at end
+        local floor = math.huge
+        for _, y in ipairs(D.way.all()) do if y.h.Parent then floor = math.min(floor, y.h.Position.Y) end end
+        local deep = math.min(floor - D.way.DEEP, here.Y, at.Y)
+        local leg, half
+        if here.Y > floor - 40 then leg = D.way.down(last, Vector3.new(here.X, deep, here.Z), floor); D.way.bends = 0
+        elseif at.Y < floor - 40 then
+            leg, half = D.way.across(last, at)
+            if not half then return at end
+        elseif Vector2.new(at.X - here.X, at.Z - here.Z).Magnitude > 4 and D.way.under ~= at then leg, half = D.way.across(last, D.way.clear(last, Vector3.new(at.X, deep, at.Z)))
+        else D.way.blocked = (D.way.blocked or 0) + 1; return D.way.clear(last, here) end
+        D.way.til, D.way.trips = now + D.way.HOLD, (D.way.trips or 0) + 1
+        D.way.under = here.Y < floor - 40 and not half and at or nil
+        return leg
+    end
     local function put(root, at, withPad, size)
-        lastPut = at
-        if withPad then setPad(at, root, size) elseif pad then pad.CanCollide = false end
+        local to = at
+        if not iced() then to = D.way.go(root, at) end
+        D.way.at, lastPut = to, to
+        if withPad and to == at then setPad(at, root, size) elseif pad then pad.CanCollide = false end
         root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = CFrame.new(at) * root.CFrame.Rotation
+        root.CFrame = CFrame.new(to) * root.CFrame.Rotation
+        return to == at
     end
 
     local GRAB = { MonsterGoobGrab = "GoobMonster", MonsterScrapsGrab = "ScrapsMonster", MonsterGigiGrab = "GigiMonster" }
@@ -24977,6 +26237,7 @@ S.distractBoot = function(E)
         end
         return k
     end
+    D.way.kills = lethal
     local function lethalRoom(y)
         return 32 + math.clamp(y.h.AssemblyLinearVelocity.Magnitude, 16, 60) * 0.4
     end
@@ -24984,7 +26245,9 @@ S.distractBoot = function(E)
         for _, y in ipairs(all) do
             if y.h.Parent and lethal(y.m) then
                 local z = y.h.Position
-                if math.abs(z.Y - at.Y) < 60 and Vector2.new(z.X - at.X, z.Z - at.Z).Magnitude < lethalRoom(y) then return true end
+                local poke = D.way.poke
+                local room = poke and poke.m == y.m and os.clock() < poke.til and y.h.AssemblyLinearVelocity.Magnitude < 4 and 21 or lethalRoom(y)
+                if math.abs(z.Y - at.Y) < 60 and Vector2.new(z.X - at.X, z.Z - at.Z).Magnitude < room then return true end
             end
         end
         return false
@@ -25072,6 +26335,15 @@ S.distractBoot = function(E)
     end
 
     D.chaser = chaser
+    D.way.marks = setmetatable({}, weak)
+    function D.way.blind(m)
+        local til = _q.GetAttribute(m, "_SuppressDetectUntil")
+        if type(til) ~= "number" or chaser(m) == true then D.way.marks[m] = nil return false end
+        local b = D.way.marks[m]
+        if not b or b.til ~= til then b = { til = til, t = os.clock() }; D.way.marks[m] = b end
+        return os.clock() - b.t < 12
+    end
+    function D.way.awake(m) return os.clock() >= (restUntil[m] or 0) and (not D.way.blind(m) or D.way.kills ~= nil and D.way.kills(m)) end
     local function allTwisteds()
         local list = {}
         local cr = _q.FindFirstChild(workspace, "CurrentRoom")
@@ -25084,6 +26356,10 @@ S.distractBoot = function(E)
             end
         end
         return list
+    end
+    function D.way.all()
+        if D.way.list == nil or os.clock() ~= D.way.listAt then D.way.list, D.way.listAt = allTwisteds(), os.clock() end
+        return D.way.list
     end
     local function wanted(m)
         if SKIP[m.Name] or m.Name:find("^Razzle") then return false end
@@ -25116,6 +26392,7 @@ S.distractBoot = function(E)
         local who = LEAP[m.Name] and marked()
         return who and who ~= true and not isMate[who.Name] and who or nil
     end
+    D.canLead = wanted
     local orphan = setmetatable({}, weak)
     local function share(list, names)
         local held, load, all = {}, {}, {}
@@ -25184,6 +26461,16 @@ S.distractBoot = function(E)
     end
     local function targets()
         local list = {}
+        local job = S.cageJob
+        if job and job.farm then
+            job.solo = true
+            for _, x in ipairs(allTwisteds()) do
+                if x.m == job.m then table.insert(list, 1, x)
+                elseif lethal(x.m) and wanted(x.m) then list[#list + 1] = x; job.solo = false end
+            end
+            D.foreign, D.total = {}, #list
+            return list
+        end
         for _, x in ipairs(allTwisteds()) do
             if wanted(x.m) then
                 list[#list + 1] = x
@@ -25195,6 +26482,11 @@ S.distractBoot = function(E)
         local names = mates()
         D.foreign, D.total = {}, #list
         if #names > 1 then list = share(list, names) end
+        if job then
+            local has
+            for _, x in ipairs(list) do has = has or x.m == job.m end
+            if not has then for _, x in ipairs(allTwisteds()) do if x.m == job.m then list[#list + 1] = x end end end
+        end
         return list
     end
 
@@ -25202,8 +26494,7 @@ S.distractBoot = function(E)
     local work = {}
     local guards = {}
     local crowd = 1
-    local FEW = 6
-    local function zoneOf(g) return g.level > 0 and 45 + 10 * g.level or crowd > FEW and 40 or 0 end
+    local function zoneOf(g) return 45 + 10 * g.level end
     local function stalledAt(at)
         local best, bd
         for _, g in pairs(guards) do
@@ -25255,6 +26546,12 @@ S.distractBoot = function(E)
         local d, pos = math.huge, nil
         for _, g in ipairs(work) do local k = (g - at).Magnitude - (g == backAt and 0 or 0) if k < d then d, pos = k, g end end
         return d, pos
+    end
+    function D.way.holds(z, at)
+        if backAt and (Vector2.new(z.X - backAt.X, z.Z - backAt.Z).Magnitude < 110) then return false end
+        local d, g = toWork(z)
+        if not g or d > 60 then return false end
+        return Vector2.new(at.X - g.X, at.Z - g.Z).Magnitude < Vector2.new(z.X - g.X, z.Z - g.Z).Magnitude + 9
     end
     local function herd(list)
         if #list < 5 then return false end
@@ -25489,6 +26786,7 @@ S.distractBoot = function(E)
     local function feel()
         local _, _, hum = body()
         local v = hum and hum.MoveDirection
+        if S.freeCam and S.freeCam.flies() then wishDir = nil return end
         if v and Vector2.new(v.X, v.Z).Magnitude > 0.2 then
             if os.clock() - wishAt > 0.3 then wishServed = false end
             if not turnDir or os.clock() - wishAt > 0.3 or flat(v):Dot(turnDir) < 0.85 then turnDir, turnAt = flat(v), os.clock() end
@@ -25542,7 +26840,8 @@ S.distractBoot = function(E)
             local off = dir * (near + math.floor(i / 12) * (killer and 6 or 9)) + Vector3.new(0, up + lift(root), 0)
             local score = (lead and dir:Dot(lead) * 18 or 0) + (away and dir:Dot(away) * 20 or 0) + (off_ and dir:Dot(off_) * 40 or 0)
             local wd = toWork(at + off)
-            if stalledAt(at + off) then score -= 300 end
+            if stalledAt(at + off) then score -= 60 end
+            if not killer and D.way.holds(at, at + off) then score -= 300 end
             if x.h.Parent and notices(x, at + off) then score += 80 end
             if wd < 50 then score -= (50 - wd) * 1.5 end
             for _, q in ipairs(recent) do
@@ -25619,6 +26918,17 @@ S.distractBoot = function(E)
             end
         end
         return gap
+    end
+    D.way.tendril = tendrilGap
+    function D.way.thorns()
+        local now = os.clock()
+        if D.way.thornT == now then return D.way.thornL end
+        local list = {}
+        for d in pairs(hazards) do
+            if HAZARD[d.Name] and _q.IsDescendantOf(d, workspace) then list[#list + 1] = _q.IsA(d, "Model") and (d.PrimaryPart and d.PrimaryPart.Position or _q.GetPivot(d).Position) or d.Position end
+        end
+        D.way.thornT, D.way.thornL = now, list
+        return list
     end
     local function clearOn(base, root)
         local best = onTop(base, root)
@@ -25701,7 +27011,7 @@ S.distractBoot = function(E)
     end
     local function ready()
         if not current() then return false, "replaced" end
-        if not (S.autoDistract or S.hideOnly) then return false, "off" end
+        if not (S.autoDistract or S.hideOnly or S.cageJob) then return false, "off" end
         if not body() then return false, "dead" end
         if not floorOn() then return false, "between floors" end
         if panicHome() then return false, "panic" end
@@ -25717,7 +27027,7 @@ S.distractBoot = function(E)
     local function steerPick(list, all)
         local now, best, bestScore = os.clock(), nil, nil
         for _, x in ipairs(list) do
-            if x.m.Parent and x.h.Parent and now >= (steerBad[x.m] or 0) and (lethal(x.m) or not deadly(all, x.h.Position)) then
+            if x.m.Parent and x.h.Parent and now >= (steerBad[x.m] or 0) and not D.way.blind(x.m) and (lethal(x.m) or not deadly(all, x.h.Position)) then
                 local mine = chaser(x.m) == true
                 local score = -math.min(toWork(x.h.Position), 200) + (mine and 60 or 0) + (steered == x.m and 400 or 0)
                 if lethal(x.m) and not mine then score -= 150 end
@@ -25830,6 +27140,7 @@ S.distractBoot = function(E)
             if r and S.skate then S.skate.ready(r) end
             return sky() ~= nil
         end
+        if D.way.look then D.way.look() end
         local t0 = os.clock()
         local _, r0 = body()
         local y0 = r0 and r0.Position.Y or 0
@@ -25891,7 +27202,41 @@ S.distractBoot = function(E)
     local SWEEP = 2
     local GATHER = 0.6
     local escort, tries, lastEscort = nil, setmetatable({}, weak), 0
+    function D.way.toCage(job, list)
+        local x
+        for _, y in ipairs(list) do if y.m == job.m then x = y end end
+        if not x then escort = nil return end
+        job.calc = os.clock()
+        local from, old = x.h.Position, escort and escort.cage == job and escort or nil
+        local e = { m = x.m, h = x.h, cage = job, guard = { pos = from, level = 0 }, from = from, d0 = 0, goal = job.at, pts = old and old.pts, at = old and old.at, rp = old and old.rp }
+        escort = e
+        task.spawn(function()
+            local tryAt = { job.at }
+            for _, r in ipairs({ 7, 13 }) do for a = 0, 315, 45 do tryAt[#tryAt + 1] = job.at + Vector3.new(math.cos(math.rad(a)) * r, 0, math.sin(math.rad(a)) * r) end end
+            local best, bestLen
+            for i, goal in ipairs(tryAt) do
+                if escort ~= e or i > 9 and best then break end
+                local path = PFS:CreatePath({ AgentRadius = 2, AgentHeight = 5, AgentCanJump = false })
+                local ok = pcall(function() path:ComputeAsync(from, goal) end)
+                if ok and path.Status == Enum.PathStatus.Success then
+                    local pts, len = {}, i == 1 and -1e4 or 0
+                    for _, w in ipairs(path:GetWaypoints()) do
+                        if #pts > 0 then len += (w.Position - pts[#pts]).Magnitude end
+                        pts[#pts + 1] = w.Position
+                    end
+                    if #pts >= 1 and (not best or len < bestLen) then best, bestLen = pts, len end
+                    if i == 1 and best then break end
+                end
+            end
+            if not best then job.noWay = (job.noWay or 0) + 1 return end
+            best[#best + 1] = job.at
+            if job.past then best[#best + 1] = job.past end
+            job.noWay, e.pts = nil, best
+        end)
+    end
     local function planEscort(list, ppl)
+        if S.cageJob and not iced() then return D.way.toCage(S.cageJob, list) end
+        if escort and escort.cage then escort = nil end
         if escort and escort.used then
             local e = escort
             if e.m.Parent and e.h.Parent then
@@ -25922,7 +27267,7 @@ S.distractBoot = function(E)
         local all = allTwisteds()
         for _, x in ipairs(list) do
             local g, d = stalledAt(x.h.Position)
-            if g and not (roomMeet and hearts(me) > 2) and (lethal(x.m) or not deadly(all, x.h.Position)) and os.clock() >= (restUntil[x.m] or 0) then
+            if g and not (roomMeet and hearts(me) > 2) and (lethal(x.m) or not deadly(all, x.h.Position)) and D.way.awake(x.m) then
                 local score = g.level * 30 + zoneOf(g) - d + (g.used and 40 or 0) + (chaser(x.m) == true and 15 or 0) + (last == x.m and 80 or 0)
                 for _, y in ipairs(list) do if y.m ~= x.m and (y.h.Position - x.h.Position).Magnitude < 18 then score += 20 end end
                 if not best or score > bestScore then best, bestScore, guard = x, score, g end
@@ -25933,13 +27278,15 @@ S.distractBoot = function(E)
             local rp = wallRay()
             local inside, others_ = 0, 0
             for _, x in ipairs(list) do if flatD(x.h.Position, meet) <= 45 and chaser(x.m) == true then inside += 1 else others_ += 1 end end
-            local rest_ = inside > 0 and D.rounds % (inside >= others_ and 3 or 2) ~= 0
+            local atWork = false
+            for _, x in ipairs(list) do if D.way.awake(x.m) and not lethal(x.m) and stalledAt(x.h.Position) then atWork = true break end end
+            local rest_ = not atWork and inside > 0 and D.rounds % (inside >= others_ and 3 or 2) ~= 0
             for _, x in ipairs(rest_ and {} or list) do
                 local z = x.h.Position
-                if x.m.Parent and flatD(z, meet) > 34 and not lethal(x.m) and not deadly(all, z) and os.clock() >= (restUntil[x.m] or 0) then
+                if x.m.Parent and flatD(z, meet) > 34 and not lethal(x.m) and not deadly(all, z) and D.way.awake(x.m) then
                     local score = (last == x.m and 60 or 0) + (chaser(x.m) == true and 15 or 0) - flatD(z, meet) * 0.15
                     local g = stalledAt(z)
-                    if g then score += 15 + g.level * 10 end
+                    if g then score += 60 + g.level * 10 end
                     for _, y in ipairs(list) do if y.m ~= x.m and (y.h.Position - z).Magnitude < 18 then score += 20 end end
                     for _, g in ipairs(work) do if flatD(g, z) < 45 and sees(z, g, rp) then score += 40 break end end
                     if not best or score > bestScore then best, bestScore, toRoom = x, score, true end
@@ -26018,6 +27365,39 @@ S.distractBoot = function(E)
         end
         return v
     end
+    function D.way.ahead(e, all, seen, root, hum)
+        e.rp = e.rp or wallRay()
+        local z = e.h.Position
+        local reach = LEAP[e.m.Name] and LEAP[e.m.Name] + 3 or lethal(e.m) and lethalRoom(e) + 6 or nil
+        local best, bestV
+        local function try(w, cost)
+            local top = roofAbove(w, 60, e.m)
+            for k, up in ipairs({ 13, 17, 21 }) do
+                if k == 1 or not top or up <= math.max(top - w.Y - 5, 8) then
+                    local at = w + Vector3.new(0, (top and math.clamp(top - w.Y - 5, 8, up) or up) + lift(root), 0)
+                    local v = cost + k * 0.7 + (e.at and (at - e.at).Magnitude > 14 and 2 or 0) + (not seen and (at - z).Magnitude > trait(e.m).near - 2 and 6 or 0)
+                    if (not best or v < bestV) and not dangerAt(at) and not tooClose(all, at, reach or 18) then
+                        if not sees(z, at, e.rp) then v += 20 end
+                        if not best or v < bestV then best, bestV = at, v end
+                    end
+                end
+            end
+        end
+        for i, lead in ipairs(reach and { reach, reach + 5, reach + 10 } or seen and { 21, 18, 25, 15, 12, 9, 6, 30 } or { 15, 18, 12, 9, 21, 6 }) do
+            try(alongPath(e.pts, z, lead + (S.escortExtra or 0)), i)
+        end
+        if not seen and (not best or bestV >= 7) then
+            local on = alongPath(e.pts, z, 14)
+            local a0 = math.atan2(on.Z - z.Z, on.X - z.X)
+            for i = 0, 7 do
+                local a = a0 + (i % 2 == 0 and 1 or -1) * math.ceil(i / 2) * math.pi / 4
+                try(Vector3.new(z.X, on.Y, z.Z) + Vector3.new(math.cos(a), 0, math.sin(a)) * (reach or 14), 8 + i * 0.5)
+            end
+        end
+        e.at = best
+        if flatD(alongPath(e.pts, z, 0), z) > 9 and os.clock() - (e.cage.calc or 0) > 0.5 then D.way.toCage(e.cage, { e }) end
+        return best
+    end
     local function showing(list, at)
         for _, y in ipairs(list) do
             if y.h.Parent and (y.h.Position - at).Magnitude < trait(y.m).near and chaser(y.m) == true then visited[y.m] = os.clock() end
@@ -26028,7 +27408,7 @@ S.distractBoot = function(E)
         local now = os.clock()
         for _, x in ipairs(list) do
             local c = x.m.Parent and chaser(x.m)
-            if x.m.Parent and now >= (restUntil[x.m] or 0) then
+            if x.m.Parent and D.way.awake(x.m) then
                 if c == true then fails[x.m] = 0 end
                 local zone = stalledAt(x.h.Position)
                 local age = math.min(now - (visited[x.m] or 0), 3)
@@ -26097,6 +27477,44 @@ S.distractBoot = function(E)
         end
         return false
     end
+    D.way.WAIT, D.way.ROOM = 1.4, 16
+    function D.way.roomIn(t)
+        local low = math.huge
+        for _, y in ipairs(allTwisteds()) do
+            local z, w = y.h.Position, y.h.AssemblyLinearVelocity
+            local goal, way, v = chaser(y.m) == true and shown[y.m] or nil, nil, nil
+            if goal then
+                way = Vector3.new(goal.X - z.X, 0, goal.Z - z.Z)
+                v = math.max(w.Magnitude, 16)
+            else way, v = Vector3.new(w.X, 0, w.Z) * 3, Vector3.new(w.X, 0, w.Z).Magnitude end
+            local len = way.Magnitude
+            for i = 0, 3 do
+                local p = len > 1 and z + way * (math.min(v * math.max(t - 0.15 + i * 0.17, 0), len) / len) or z
+                low = math.min(low, flatD(p, backAt) - (lethal(y.m) and 9 or 0))
+            end
+        end
+        return low
+    end
+    function D.way.look()
+        local _, root = body()
+        if not backAt or not root or not lastPut or (root.Position - lastPut).Magnitude > 12 or root.Position.Y > backAt.Y - 40 then return end
+        local t0 = os.clock()
+        while os.clock() - t0 < D.way.WAIT and session and floorOn() and not rescued() and D.way.roomIn(0.8) < D.way.ROOM do
+            local now_, best, at_ = D.way.roomIn(0.8), nil, 0
+            best = now_
+            for i = 1, 7 do
+                if os.clock() - t0 + i * 0.2 <= D.way.WAIT then
+                    local v = math.min(D.way.roomIn(0.8 + i * 0.2), D.way.ROOM) - i * 0.4
+                    if v > best + 1.5 then best, at_ = v, i end
+                end
+            end
+            if at_ == 0 then break end
+            put(root, lastPut, true, 30)
+            RunSvc.Heartbeat:Wait()
+        end
+        if os.clock() - t0 > 0.05 then D.way.waits = (D.way.waits or 0) + 1 end
+        if pad then pad.CanCollide = false end
+    end
     local function sendsBack(spot, all)
         if not backAt or not fallIn or fallIn > 0.9 then return false end
         for _, y in ipairs(all) do
@@ -26114,7 +27532,7 @@ S.distractBoot = function(E)
         return false
     end
     local function urgency(y, ppl, now)
-        if not y.m.Parent or now < (restUntil[y.m] or 0) then return 0 end
+        if not y.m.Parent or not D.way.awake(y.m) then return 0 end
         local c, age = chaser(y.m), now - (visited[y.m] or 0)
         if c == true and backAt and age > 0.5 and (y.h.Position - backAt).Magnitude < 45 then return 130 end
         if c == true and comesBack(y) then return 200 end
@@ -26142,7 +27560,11 @@ S.distractBoot = function(E)
         local function judge(at, from)
             local score, hit, minus = 0, {}, 0
             for _, n in ipairs(need) do
-                if n.u > 0 and notices(n.y, at) then score += n.u; hit[#hit + 1] = n end
+                if n.u > 0 and notices(n.y, at) then
+                    local c = chaser(n.y.m)
+                    if (not c or c == true) and not lethal(n.y.m) and not comesBack(n.y) and D.way.holds(n.y.h.Position, at) then minus += 40
+                    else score += n.u; hit[#hit + 1] = n end
+                end
             end
             if #hit == 0 then return end
             for _, y in ipairs(all) do
@@ -26152,7 +27574,7 @@ S.distractBoot = function(E)
                 if D.foreign and D.foreign[y.m] and k < 40 then score -= 30 end
             end
             local wd = toWork(at)
-            if wd < 50 then minus += (50 - wd) * 0.8 end
+            if wd < 60 then minus += (60 - wd) * 1.5 end
             if stalledAt(at) then minus += 60 end
             if meet then minus += math.min((meet - at).Magnitude, 200) * 0.12 end
             if meet and (herding or roomMeet) then
@@ -26174,7 +27596,7 @@ S.distractBoot = function(E)
             for _, q in ipairs(recent) do
                 if now - q.t < 5 and Vector2.new(q.p.X - at.X, q.p.Z - at.Z).Magnitude < 20 then minus += 25; break end
             end
-            score *= 1 - 0.5 * math.min(minus / 120, 1)
+            score *= 1 - (wd < 60 and 0.7 or 0.5) * math.min(minus / 120, 1)
             spots[#spots + 1] = { at = at, s = score, hit = hit, from = from }
         end
         for i = 1, math.min(#need, 6) do
@@ -26255,7 +27677,7 @@ S.distractBoot = function(E)
         for _, x in ipairs(list) do
             if x.m.Parent and x.h.Parent then
                 if chaser(x.m) == true and flatGap(x.h.Position, at) < 45 and math.abs(x.h.Position.Y - at.Y) < 14 then mem[#mem + 1] = x; sum += x.h.Position
-                elseif os.clock() >= (restUntil[x.m] or 0) then rest += 1 end
+                elseif D.way.awake(x.m) then rest += 1 end
             end
         end
         return mem, rest, #mem > 0 and sum / #mem or at
@@ -26353,6 +27775,13 @@ S.distractBoot = function(E)
         end
         return false
     end
+    function D.way.hot(all)
+        if not backAt then return false end
+        for _, y in ipairs(all) do
+            if y.h.Parent and lethal(y.m) and flatD(y.h.Position, backAt) < 60 then return true end
+        end
+        return false
+    end
     local function crosses(y, spot)
         local z = y.h.Position
         local way = Vector3.new(spot.X - z.X, 0, spot.Z - z.Z)
@@ -26400,6 +27829,21 @@ S.distractBoot = function(E)
             local score = (sees_ and 60 or 0) - (crosses(who, spot) and 70 or 0) + math.min(flatD(spot, backAt), 60) + (was and flatD(was, spot) < 8 and 12 or 0) - (i < 16 and 0 or 4)
             if (i < 48 or sees_) and (not best or score > bestScore) and flatD(spot, backAt) > (i < 32 and 12 or 8) and not _q.Raycast(workspace, at + Vector3.new(0, 2, 0), spot - at - Vector3.new(0, 2, 0), rp) and (i < 32 and steerSafe(all, ppl, spot, hearts(hum) <= 1) or i >= 32 and (i < 48 or steerSafe(all, ppl, spot, hearts(hum) <= 1)) and clearFor(ppl, spot) and not dangerAt(spot) and not tooClose(all, spot, 17)) then best, bestScore = spot, score end
         end
+        if killer and (not best or not notices(who, best)) and gap < 34 and who.h.AssemblyLinearVelocity.Magnitude < 4 and os.clock() > (D.way.pokeRest or 0) then
+            local was_ = D.way.poke
+            D.way.poke = { m = who.m, til = os.clock() + 0.6 }
+            local wake, most
+            for i = 0, 15 do
+                local a = a0 + i * math.pi / 8
+                local w = at + Vector3.new(math.cos(a), 0, math.sin(a)) * math.clamp(math.sqrt(math.max((trait(who.m).near - 3) ^ 2 - 196, 0)), 23, 30)
+                local top = roofAbove(w, 60, who.m)
+                local spot = w + Vector3.new(0, (top and math.clamp(top - w.Y - 5, 8, 13) or 13) + lift(root), 0)
+                local v = math.min(flatD(spot, backAt), 40) + openAt(spot, root, all) * 2
+                if (not most or v > most) and (spot - at).Magnitude < trait(who.m).near - 1 and not _q.Raycast(workspace, at + Vector3.new(0, 2, 0), spot - at - Vector3.new(0, 2, 0), rp) and not dangerAt(spot) and not tooClose(all, spot, 16.5) and clearFor(ppl, spot) then wake, most = spot, v end
+            end
+            if wake then D.way.pokes = (D.way.pokes or 0) + 1; D.way.pokeRest = os.clock() + 0.7 return wake end
+            D.way.poke = was_
+        end
         if best then return best end
         return nil
     end
@@ -26410,7 +27854,7 @@ S.distractBoot = function(E)
         local group, off, since, noticed
         local tow, towed, towEnd, tows = nil, {}, 0, 0
         local function allHeld()
-            for _, y in ipairs(list) do if y.m.Parent and chaser(y.m) ~= true and os.clock() >= (restUntil[y.m] or 0) then return false end end
+            for _, y in ipairs(list) do if y.m.Parent and chaser(y.m) ~= true and D.way.awake(y.m) then return false end end
             return true
         end
         meeting(list, ppl)
@@ -26441,11 +27885,12 @@ S.distractBoot = function(E)
         local function leadUntil(x)
             local n = 0
             for _, y in ipairs(list) do if y.m ~= x.m and y.h.Parent and (y.h.Position - x.h.Position).Magnitude > 20 and (chaser(y.m) or wish()) then n += 1 end end
+            if x.cage then return (x.cage.solo or n == 0) and 99 or (WINDOW - D.reserve) * 0.7 end
             if x.room and not wish() then return n == 0 and 99 or (WINDOW - D.reserve) * 0.4 end
             if many and n > SWEEP and not wish() and not (D.stall >= 2 and D.rounds % 4 == 0) then return -1 end
             if not wish() then
                 local free = 0
-                for _, y in ipairs(list) do if y.m ~= x.m and y.m.Parent and chaser(y.m) ~= true and os.clock() >= (restUntil[y.m] or 0) then free += 1 end end
+                for _, y in ipairs(list) do if y.m ~= x.m and y.m.Parent and chaser(y.m) ~= true and D.way.awake(y.m) then free += 1 end end
                 if free > 0 and D.rounds % 3 ~= 0 then return -1 end
             end
             if iced() then return 99 end
@@ -26455,7 +27900,7 @@ S.distractBoot = function(E)
         local leadEnd, leadFor = 99, nil
         do
             local _, r0, h0 = body()
-            if landing or not r0 or resting() or #list == 0 then ring = nil else planRing(list, all, ppl, r0, h0) end
+            if landing or not r0 or resting() or #list == 0 or S.cageJob then ring = nil else planRing(list, all, ppl, r0, h0) end
         end
         local ringT, ringMiss, ringSeen, ringUp = nil, 0, false, nil
         local ringEnd = ring and (ring.rest == 0 and 99 or math.min((WINDOW - D.reserve) * math.min(ring.mem / (ring.mem + ring.rest), 0.75) * 0.8, WINDOW - D.reserve - 0.45)) or -1
@@ -26526,11 +27971,10 @@ S.distractBoot = function(E)
                 if landing and (not final or tendrilGap(final) < 34 and t - (finalAt or 0) > 0.3) then final, finalPad = landing(all, root); finalAt = t end
                 if ice and landing and t < hopTime() + 0.05 then put(root, under(root)) else put(root, final or under(root), finalPad, 30) end
                 group, tow = nil, nil
-            elseif not ice and (t > WINDOW - D.reserve - 0.4 or t < HEAD) and tryPull() then
+            elseif not ice and (t > WINDOW - D.reserve - 0.4 or t < HEAD or D.way.hot(all)) and tryPull() then
                 if pullTo and (dangerAt(pullTo) or tooClose(all, pullTo, 16.5)) then pullTo = false end
                 if pullTo then
-                    put(root, pullTo, true)
-                    showing(list, pullTo)
+                    if put(root, pullTo, true) then showing(list, pullTo) end
                     D.act, D.cleared = "visit", (D.cleared or 0) + 1 / 60
                 else put(root, under(root)) end
                 group, tow = nil, nil
@@ -26574,6 +28018,7 @@ S.distractBoot = function(E)
                 if leadFor ~= e then leadEnd, leadFor = leadUntil(e), e end
                 if not e.used then
                     e.used, lastEscort = true, D.rounds
+                    if e.cage then e.cage.rounds = (e.cage.rounds or 0) + 1 end
                     e.from, e.d0 = e.h.Position, (e.h.Position - e.guard.pos).Magnitude
                     D.escorts = (D.escorts or 0) + 1
                 end
@@ -26590,11 +28035,20 @@ S.distractBoot = function(E)
                 if top then up = math.clamp(top - w.Y - 5, 8, up) end
                 local spot = w + Vector3.new(0, up + lift(root), 0)
                 local bad = dangerAt(spot) or tooClose(all, spot, 19) or hearts(hum) <= 1 and gunner(all, spot)
+                if e.cage then
+                    local at = D.way.ahead(e, all, seenUs ~= nil and t - seenUs < 0.3, root, hum)
+                    spot, bad = at or spot, at == nil
+                end
+                if e.cage and e.cage.arm and not seenUs and t < 0.5 and not dangerAt(e.cage.at) and not tooClose(all, e.cage.at, 24) then
+                    spot, bad = e.cage.at + Vector3.new(0, lift(root), 0), false
+                end
                 if bad then jump = math.min(jump + 3, 30) else jump = math.max(jump - 0.5, 0) end
-                if bad then put(root, under(root)) else put(root, spot, true) showing(list, spot) end
+                if bad then put(root, under(root)) elseif put(root, spot, true) then showing(list, spot) end
                 e.led, e.seen = t, seenUs ~= nil
+                if e.cage then e.cage.led = os.clock(); if seenUs then e.cage.seen = os.clock() end end
                 D.act = "escort"
-                if t - (seenUs or 0) > 1.1 then e.over, e.why = true, "lost it" elseif atEnd and (e.h.Position - w).Magnitude < 12 then e.over, e.why = true, "arrived" end
+                if e.cage then
+                elseif t - (seenUs or 0) > 1.1 then e.over, e.why = true, "lost it" elseif atEnd and (e.h.Position - w).Magnitude < 12 then e.over, e.why = true, "arrived" end
                 group, tow = nil, nil
             elseif ring and t < ringEnd and ringMiss < 3 and hearts(hum) > 2 then
                 ringUp = ringUp or t
@@ -26645,7 +28099,7 @@ S.distractBoot = function(E)
                             D.listedSkips = (D.listedSkips or 0) + 1
                         elseif not any and taken and taken ~= true then
                             fails[group[1].m] = math.min((fails[group[1].m] or 0) + 0.5, 1.5)
-                        elseif not any then
+                        elseif not any and not D.way.blind(group[1].m) then
                             local x = group[1]
                             fails[x.m] = (fails[x.m] or 0) + 1
                             if fails[x.m] >= 3 then 
@@ -26700,14 +28154,15 @@ S.distractBoot = function(E)
                 had = group ~= nil
                 mid = group and middle(group)
                 if ice and mid and off and since == t and (root.Position - mid - off).Magnitude > 20 and (sky() - root.Position).Magnitude > 60 then hop = t + hopTime() end
-                if tow then put(root, tow, true) showing(list, tow)
+                if tow then if put(root, tow, true) then showing(list, tow) end
                 elseif t < hop then
                     put(root, under(root))
                     since, noticed = t, nil
                 elseif mid and off then
-                    put(root, mid + off, true)
-                    for _, y in ipairs(group) do visited[y.m] = os.clock() end
-                    showing(list, mid + off)
+                    if put(root, mid + off, true) then
+                        for _, y in ipairs(group) do visited[y.m] = os.clock() end
+                        showing(list, mid + off)
+                    elseif not noticed then since = t end
                     D.act = "visit"
                 else put(root, under(root)) end
                 D.group = group and #group or 0
@@ -26780,7 +28235,7 @@ S.distractBoot = function(E)
     local function skRate(at, list, now, lead, sees)
         local score, views = 0, 0
         for _, y in ipairs(list) do
-            if y.h.Parent and now >= (restUntil[y.m] or 0) then
+            if y.h.Parent and D.way.awake(y.m) then
                 local held, age = chaser(y.m) == true, now - (visited[y.m] or 0)
                 local d = (y.h.Position - at).Magnitude
                 if (sees or notices)(y, at) then
@@ -26888,7 +28343,7 @@ S.distractBoot = function(E)
                     local views, free, mine = 0, 0, 0
                     sk.seen = {}
                     for _, y in ipairs(list) do
-                        if y.h.Parent and now >= (restUntil[y.m] or 0) then
+                        if y.h.Parent and D.way.awake(y.m) then
                             local c = chaser(y.m) == true
                             if c then mine += 1; fails[y.m] = 0 end
                             if skSees(y, sk.at) then views += 1; sk.seen[y.m] = true elseif not c or now - (visited[y.m] or 0) > trait(y.m).keep * 0.5 then free += 1 end
@@ -26986,6 +28441,16 @@ S.distractBoot = function(E)
             local now = os.clock()
             local dt = math.min(now - eyeAt, 0.1)
             eyeAt = now
+            if not S.autoDistract and S.cageJob then
+                local j = S.cageJob
+                if root.Parent and (not j.h.Parent or root.Position.Y > j.h.Position.Y - 8) then aim = root.Position end
+                if aim then
+                    local move = (aim - eye) * (1 - math.exp(-7 * dt))
+                    if move.Magnitude > 260 * dt then move = move.Unit * 260 * dt end
+                    eye += move
+                end
+                return eye
+            end
             local dir, to, pace = wish(), nil, 2.5
             if dir then
                 for _, x in ipairs(D.list or {}) do
@@ -27053,7 +28518,8 @@ S.distractBoot = function(E)
                     if not body() or not floorOn() then return end
                     D.why = "no drop here"
                     D.pauseUntil = os.clock() + 2
-                    if not S.hideOnly and not floorSays.off and os.clock() - (D.toldStuck or -99) > 20 then D.toldStuck = os.clock(); ui.Notify("Auto Distract: I cannot hide at this spot. Walk a few steps away, nothing protects you here.") end
+                    if S.cageJob then S.cageJob.stuck = true end
+                    if S.autoDistract and not S.hideOnly and not floorSays.off and os.clock() - (D.toldStuck or -99) > 20 then D.toldStuck = os.clock(); ui.Notify("Auto Distract: I cannot hide at this spot. Walk a few steps away, nothing protects you here.") end
                     return
                 elseif not skating then
                     local at = window(list)
@@ -27130,7 +28596,7 @@ S.distractBoot = function(E)
                 end
             elseif os.clock() >= (D.pauseUntil or 0) and not (S.machineFalling or S.elevGoBusy or S.elevEscapeBusy) then
                 local i = _q.FindFirstChild(workspace.Info, "Floor")
-                if not S.hideOnly and told ~= (i and i.Value) then
+                if S.autoDistract and not S.hideOnly and told ~= (i and i.Value) then
                     told = i and i.Value
                     local n = #targets()
                     if me and _q.FindFirstChildOfClass(me.Parent, "Humanoid") and _q.FindFirstChildOfClass(me.Parent, "Humanoid").Health <= 1 then ui.Notify("One heart left: one hit ends the run. Auto Distract keeps going.") end
@@ -29788,8 +31254,476 @@ S.exWalkBoot = function(E)
     end))
     return A
 end
+S.cagesBoot = function(E)
+    local S, R, plr, ui = E.S, E.R, E.plr, E.ui
+    local Tags, Plrs = game:GetService("CollectionService"), game:GetService("Players")
+    local hubNow = _G.P1
+    local K = { catch = 11, giveUp = 40, still = 1.1, rest = 25 }
+    local C = { caught = 0, tries = 0, why = "no cage floor", K = K }
+    S.Cages = C
+    local weak = { __mode = "k" }
+    local seen, restCage, restMon, bornWith = setmetatable({}, weak), setmetatable({}, weak), setmetatable({}, weak), setmetatable({}, weak)
+
+    local function info(name) local i = _q.FindFirstChild(workspace, "Info"); local v = i and _q.FindFirstChild(i, name); return v and _q.IsA(v, "ValueBase") and v.Value or nil end
+    local function flat(a, b) return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude end
+    local function rooms() local cr = _q.FindFirstChild(workspace, "CurrentRoom"); return cr and _q.GetChildren(cr) or {} end
+    local function labs() return S.isLabsRun() or _q.GetAttribute(workspace, "Labs") == true end
+
+    local goal, goalT, goalLabel = nil, -99, nil
+    local function says(t)
+        t = t:gsub("<[^>]->", ""):lower()
+        if not t:find("%S+%s+%S+%s+%S+%s+%S+") then return nil end
+        if t:find("containment", 1, true) or t:find("cage", 1, true) and (t:find("twisted", 1, true) or t:find("lead", 1, true) or t:find("lure", 1, true)) then
+            return not (t:find("ichorling", 1, true) or t:find("badge", 1, true) or #t > 220) and t or nil
+        end
+    end
+    local function shown(l)
+        while l and _q.IsA(l, "GuiObject") do if not l.Visible then return false end l = l.Parent end
+        return not (l and _q.IsA(l, "LayerCollector")) or l.Enabled
+    end
+    local OURS = { GoldenSkinTrackerGui = true, blackScreen = true }
+    local function hubs(g) return OURS[g.Name] or g.Name:find("^Scrap") ~= nil or _q.GetAttribute(g, "smb") ~= nil end
+    local function objective()
+        if goalLabel and goalLabel.Parent then
+            goal = shown(goalLabel) and says(goalLabel.Text) or nil
+            if goal then return goal end
+        end
+        if tick() - goalT < 2.5 then return goal end
+        goalT, goal, goalLabel = tick(), nil, nil
+        local pg = _q.FindFirstChild(plr, "PlayerGui")
+        local n = 0
+        for _, g in ipairs(pg and _q.GetChildren(pg) or {}) do
+            if _q.IsA(g, "ScreenGui") and g.Enabled and not hubs(g) then
+                for _, l in ipairs(_q.GetDescendants(g)) do
+                    n += 1
+                    if n % 1500 == 0 then task.wait() end
+                    if _q.IsA(l, "TextLabel") and #l.Text > 8 then
+                        local t = says(l.Text)
+                        if t and shown(l) then goal, goalLabel = t, l return t end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local FULL = { "fill", "occup", "captur", "caught", "lock", "clos", "taken", "contain", "complete", "done", "used", "trapped" }
+    local EMPTY = { "open", "ready", "prim", "arm", "empty", "avail", "active", "enabled" }
+    local function has(word, list) for _, w in ipairs(list) do if word:find(w, 1, true) then return true end end return false end
+    local function isCage(o)
+        local n = o.Name:lower()
+        return n:find("cage", 1, true) ~= nil and not n:find("ichorling", 1, true) and (_q.IsA(o, "Model") or _q.IsA(o, "BasePart") or _q.IsA(o, "Folder"))
+    end
+    local SIGN = { "pad", "trigger", "sensor", "zone", "detect", "door", "gate" }
+    local function real(o)
+        if o.Name:lower():find("contain", 1, true) then return true end
+        local size = _q.IsA(o, "BasePart") and o.Size or _q.IsA(o, "Model") and select(2, o:GetBoundingBox()) or nil
+        if size and (math.min(size.X, size.Z) < 5 or size.Y < 4) then return false end
+        if next(o:GetAttributes()) then return true end
+        for _, d in ipairs(_q.GetDescendants(o)) do
+            if _q.IsA(d, "ProximityPrompt") or _q.IsA(d, "ValueBase") then return true end
+            if _q.IsA(d, "BasePart") then
+                local n = d.Name:lower()
+                for _, w in ipairs(SIGN) do if n:find(w, 1, true) then return true end end
+            end
+        end
+        return false
+    end
+    C.real = real
+    local function state(c)
+        local wait_ = false
+        local function look(name, v)
+            name = name:lower()
+            if name:find("^un") or name:find("^not") or name:find("block", 1, true) then return end
+            if type(v) == "string" then
+                local t = v:lower()
+                if name:find("state", 1, true) or name:find("status", 1, true) or name:find("phase", 1, true) then
+                    if t:find("rearm", 1, true) or t:find("cool", 1, true) then wait_ = true
+                    elseif not t:find("un", 1, true) and has(t, FULL) then return "full" end
+                elseif has(name, { "captur", "occup", "caught", "contained", "trapped" }) and v ~= "" then return "full" end
+            elseif v == true then
+                if has(name, FULL) and not name:find("container", 1, true) then return "full" end
+            elseif v == false then
+                if has(name, EMPTY) and not has(name, { "unarm" }) then wait_ = true end
+            end
+        end
+        for name, v in pairs(c:GetAttributes()) do local s = look(name, v) if s then return s end end
+        for _, v in ipairs(_q.GetChildren(c)) do
+            if _q.IsA(v, "BoolValue") or _q.IsA(v, "StringValue") then local s = look(v.Name, v.Value) if s then return s end
+            elseif _q.IsA(v, "ObjectValue") and v.Value and has(v.Name:lower(), FULL) then return "full" end
+        end
+        for _, m in ipairs(_q.GetChildren(c)) do if _q.IsA(m, "Model") and (m.Name:find("Monster$") or m.Name:find("^Twisted")) then return "full" end end
+        return wait_ and "wait" or "free"
+    end
+    local function place(c)
+        local pad
+        for _, d in ipairs(_q.IsA(c, "BasePart") and {} or _q.GetDescendants(c)) do
+            if _q.IsA(d, "BasePart") then
+                local n = d.Name:lower()
+                local v = n:find("pad", 1, true) and 3 or (n:find("trigger", 1, true) or n:find("sensor", 1, true) or n:find("zone", 1, true) or n:find("detect", 1, true)) and 2 or n:find("hitbox", 1, true) and 1
+                if v and (not pad or v > pad.v) then pad = { p = d, v = v } end
+            end
+        end
+        if pad then return pad.p.Position - Vector3.new(0, pad.p.Size.Y / 2, 0) end
+        if _q.IsA(c, "BasePart") then return c.Position - Vector3.new(0, c.Size.Y / 2, 0) end
+        if _q.IsA(c, "Model") then local cf, size = c:GetBoundingBox(); return cf.Position - Vector3.new(0, size.Y / 2, 0) end
+        local p = _q.FindFirstChildWhichIsA(c, "BasePart", true)
+        return p and p.Position
+    end
+    local list, listT, listRoom = {}, -99, nil
+    local function cages(asked)
+        local room = rooms()[1]
+        if room ~= listRoom then listRoom, listT, list = room, -99, {}; table.clear(seen); table.clear(restCage); C.floorCaught, C.floorMissed = 0, 0 end
+        if tick() - listT > 1 then
+            local before = list
+            listT, list = tick(), {}
+            local got = {}
+            local function add(o) if not got[o] and _q.IsDescendantOf(o, workspace) and isCage(o) then got[o] = true; list[#list + 1] = o end end
+            for _, o in ipairs(Tags:GetTagged("DessaGoal")) do add(o) end
+            if #list == 0 and (asked or tick() - (C.lookT or -99) > 5) then
+                C.lookT = tick()
+                for _, r in ipairs(rooms()) do
+                    for _, o in ipairs(_q.GetDescendants(r)) do
+                        if isCage(o) and (asked or o.Name:lower():find("contain", 1, true)) then
+                            local up = o.Parent
+                            while up and up ~= r and not isCage(up) do up = up.Parent end
+                            if not up or up == r or up.Name:lower():find("cages", 1, true) then if not o.Name:lower():find("cages$") and real(o) then add(o) end end
+                        end
+                    end
+                end
+            end
+            if #list == 0 then
+                for _, o in ipairs(before) do if _q.IsDescendantOf(o, workspace) then list[#list + 1] = o end end
+            end
+        end
+        return list
+    end
+
+    local function twisteds()
+        local out = {}
+        for _, r in ipairs(rooms()) do
+            local f = _q.FindFirstChild(r, "Monsters")
+            for _, m in ipairs(f and _q.GetChildren(f) or {}) do
+                local h = _q.IsA(m, "Model") and (_q.FindFirstChild(m, "HumanoidRootPart") or m.PrimaryPart)
+                if h then out[#out + 1] = { m = m, h = h } end
+            end
+        end
+        return out
+    end
+    local function plain(name) return (name:gsub("Monster$", ""):gsub("^Twisted", ""):gsub("(%l)(%u)", "%1 %2")) end
+    C.plain = plain
+    local MARK = { "wanted", "marked", "bounty", "dessatarget", "cagetarget", "containment", "dessamark" }
+    local function ours(h) return _q.GetAttribute(h, "smb_GuiESP") ~= nil or _q.GetAttribute(h, "smb_GuiBillboard") ~= nil or h.Name:sub(1, 4) == "smb_" end
+    local function wantedOnes(all, text)
+        local by, lines = {}, 0
+        local function mark(m, v) by[m] = math.max(by[m] or 0, v) end
+        local outlined = {}
+        for _, x in ipairs(all) do
+            for name, v in pairs(x.m:GetAttributes()) do
+                if (v == true or type(v) == "string" and v ~= "" or type(v) == "number" and v > 0) and has(name:lower(), MARK) then mark(x.m, 3) end
+            end
+            for _, t in ipairs(Tags:GetTags(x.m)) do if has(t:lower(), MARK) then mark(x.m, 3) end end
+            for _, d in ipairs(_q.GetChildren(x.m)) do
+                if _q.IsA(d, "Highlight") and d.Enabled and not ours(d) then outlined[x.m] = true end
+            end
+            if text and text:find("twisted " .. plain(x.m.Name):lower(), 1, true) then mark(x.m, 2) end
+        end
+        local function adorned(from) for _, d in ipairs(from) do if _q.IsA(d, "Highlight") and d.Enabled and d.Adornee and not ours(d) then outlined[d.Adornee] = true end end end
+        adorned(_q.GetChildren(workspace))
+        for _, r in ipairs(rooms()) do adorned(_q.GetChildren(r)) end
+        local pg = _q.FindFirstChild(plr, "PlayerGui")
+        if pg then adorned(_q.GetChildren(pg)) end
+        for _, x in ipairs(all) do if outlined[x.m] then lines += 1 end end
+        if lines > 0 and lines <= math.max(1, #all / 3) then for _, x in ipairs(all) do if outlined[x.m] then mark(x.m, 1) end end end
+        local top = 0
+        for _, v in pairs(by) do top = math.max(top, v) end
+        for m, v in pairs(by) do if v < top then by[m] = nil end end
+        return next(by) and by or nil
+    end
+
+    local noted
+    local function note(list_, all, text)
+        if noted or not writefile then return end
+        noted = true
+        local out = { "What the cage floor looked like (names only, no players):", "floor " .. tostring(info("Floor")), "task: " .. tostring(text) }
+        local function private(v) v = tostring(v):lower() for _, p in ipairs(Plrs:GetPlayers()) do if v:find(p.Name:lower(), 1, true) or v:find(p.DisplayName:lower(), 1, true) or v:find(tostring(p.UserId), 1, true) then return true end end return false end
+        local function line(o, deep)
+            local a = {}
+            for k, v in pairs(o:GetAttributes()) do if not private(k) and not private(v) then a[#a + 1] = k .. "=" .. tostring(v) end end
+            if not private(o.Name) then out[#out + 1] = ("  "):rep(deep) .. o.ClassName .. " " .. o.Name .. (#a > 0 and " {" .. table.concat(a, ", ") .. "}" or "") end
+        end
+        for i = 1, math.min(#list_, 2) do
+            line(list_[i], 0)
+            for k, d in ipairs(_q.GetDescendants(list_[i])) do if k > 60 then break end line(d, 1) end
+        end
+        for _, x in ipairs(all) do
+            line(x.m, 0)
+            for _, d in ipairs(_q.GetChildren(x.m)) do if _q.IsA(d, "Highlight") or _q.IsA(d, "ValueBase") then line(d, 1) end end
+        end
+        pcall(writefile, (E.dir or "Scrap's Mediocre Hub") .. "/cage_floor.txt", (table.concat(out, "\n"):gsub("%d%d%d%d%d%d%d+", "#")))
+    end
+
+    local function on() return S.autoCage == true and (S.autoEnabled == true or S.autoDistract == true) end
+    local function stop(why)
+        S.cageJob, S.dessaBusy, S.dessaClaimT, C.claimed, C.waitT, C.why = nil, false, 0, false, nil, why
+    end
+    C.stop = stop
+    local told
+    local function choose(open, all, text)
+        local D = S.distract
+        local marks = wantedOnes(all, text)
+        C.marks = marks
+        local only = marks ~= nil
+        if not only and text and has(text, { "wanted", "marked", "outlin", "specific" }) then return nil, "waiting for Dessa's mark" end
+        local best, top
+        for _, x in ipairs(all) do
+            if (not only or marks[x.m]) and (restMon[x.m] or 0) < tick() and D and D.canLead and D.canLead(x.m) and (only or not (x.m.Name == "DandyMonster" or x.m.Name == "DyleMonster")) then
+                local cv = _q.FindFirstChild(x.m, "ChasingValue", true)
+                local after = cv and _q.IsA(cv, "ObjectValue") and cv.Value
+                local mine = after and (after == plr or after == plr.Character or after.Name == plr.Name)
+                for _, c in ipairs(open) do
+                    local d = flat(c.at, x.h.Position)
+                    local v = -d - (restCage[c.o] and restCage[c.o] > tick() and 400 or 0) - (c.state == "wait" and 120 or 0) + (mine and 40 or 0) - (after and not mine and 60 or 0)
+                    if not top or v > top then best, top = { x = x, c = c, d = d }, v end
+                end
+            end
+        end
+        return best, best and "leading" or only and "the marked one cannot be led" or "no Twisted to lead"
+    end
+    local function step()
+        if not on() then if S.cageJob or C.claimed then stop("off") end C.why = "off" return end
+        if not labs() or info("FloorActive") ~= true or S.IsPanicActive and S.IsPanicActive() then if S.cageJob or S.dessaBusy then stop("no cage floor") end C.why = "no cage floor" return end
+        local text = objective()
+        local all = cages(text ~= nil)
+        if #all == 0 then if S.cageJob or S.dessaBusy then stop("no cage floor") end C.why = "no cage floor" return end
+        local mons = twisteds()
+        note(all, mons, text)
+        local open, signs = {}, {}
+        for _, o in ipairs(all) do
+            local at, st = place(o), state(o)
+            signs[o] = st
+            if at and st ~= "full" then open[#open + 1] = { o = o, at = at, state = st } end
+        end
+        C.cages, C.open = #all, #open
+        local job = S.cageJob
+        if job then
+            job.cageState = signs[job.cage]
+            local h, m = job.h, job.m
+            local gone = not m.Parent or not h.Parent
+            local near = h.Parent and flat(h.Position, job.at) or job.lastNear or 999
+            if not gone then job.lastNear = near end
+            local slow = gone or h.AssemblyLinearVelocity.Magnitude < 1.5
+            local sign = job.cageState == "full" and not job.wasFull or not gone and (h.Anchored and not job.anchored or _q.GetAttribute(m, "Contained") == true or _q.GetAttribute(m, "Captured") == true or _q.GetAttribute(m, "Caged") == true)
+            job.sitT = not gone and near < 7 and slow and (job.sitT or tick()) or nil
+            local marksLeft = C.wanted and wantedOnes(mons, text)
+            local done = (gone or sign) and near < K.catch + 8 or C.wanted and near < K.catch and marksLeft and not marksLeft[m]
+            if done then
+                C.caught += 1
+                C.floorCaught = (C.floorCaught or 0) + 1
+                restMon[m] = tick() + 600
+                restCage[job.cage] = tick() + 4
+                C.last = plain(m.Name)
+                ui.Notify(("Caged Twisted %s. %d on this floor so far."):format(plain(m.Name), C.floorCaught))
+                S.cageJob, job = nil, nil
+            elseif gone then S.cageJob, job = nil, nil
+            elseif C.wanted and marksLeft and not marksLeft[m] then S.cageJob, job = nil, nil
+            elseif job.sitT and tick() - job.sitT > 2.5 and not job.arm then job.arm = true; job.sitT = nil
+            elseif tick() - job.t0 > K.giveUp or (job.noWay or 0) >= 4 or job.stuck or not S.distract.canLead(m) then
+                C.missed, C.floorMissed = (C.missed or 0) + 1, (C.floorMissed or 0) + 1
+                restCage[job.cage] = tick() + K.rest
+                if job.stuck then restCage[job.cage] = nil; restMon[m] = tick() + 0.8 elseif #open <= 1 then restMon[m] = tick() + 5 end
+                S.cageJob, job = nil, nil
+            end
+        end
+        if #open == 0 then stop("every cage is full") return end
+        if (C.floorCaught or 0) == 0 and (C.floorMissed or 0) >= 5 then stop("these cages do not react") return end
+        if not job then
+            local pick_, why = choose(open, mons, text)
+            C.wanted, C.why = C.marks ~= nil, why
+            if not pick_ then stop(why) return end
+            job = { m = pick_.x.m, h = pick_.x.h, cage = pick_.c.o, at = pick_.c.at + Vector3.new(0, 0.5, 0), t0 = tick(), farm = S.autoDistract ~= true, anchored = pick_.x.h.Anchored, wasFull = pick_.c.state == "full" }
+            if S.nearlyDone and S.nearlyDone() and not S.distractBusy then C.why = "finishing the machine first" return end
+            S.dessaBusy, S.dessaClaimT, C.claimed = true, tick() + 1.5, true
+            if S.shBusy and S.shBusy() and not S.distractBusy then
+                C.waitT = C.waitT or tick()
+                C.why = "leaving the hiding place"
+                if S.shActive and not S.shExiting and S.safeHideExit then task.spawn(S.safeHideExit, tick() - C.waitT > 6) end
+                return
+            end
+            C.waitT = nil
+            if S.elevGoBusy or S.elevEscapeBusy or S.machineFalling and not S.distractBusy or S.encounterActive then C.why = "on the way somewhere" return end
+            S.cageJob = job
+            C.tries += 1
+            local id = tostring(info("Floor"))
+            if told ~= id then told = id; ui.Notify(("Cage experiment: %d cages are open. Leading the Twisteds in."):format(#open)) end
+        end
+        S.dessaBusy, S.dessaClaimT, C.claimed = true, tick() + 1.5, true
+        C.why = ("leading %s, %.0f studs to go"):format(plain(job.m.Name), flat(job.h.Position, job.at))
+    end
+    S.regGame(function()
+        while S.Cages == C and _G.P1 == hubNow do
+            local ok, err = pcall(step)
+            if not ok then
+                stop("stopped by an error")
+                if C.err ~= tostring(err) then C.err = tostring(err); warn("[hub] cages: " .. C.err) end
+                task.wait(3)
+            end
+            task.wait(S.cageJob and 0.1 or 0.4)
+        end
+        if S.Cages == C then stop("off") end
+    end)
+end
+S.cagesBoot({ S = S, R = R, plr = plr, ui = ui })
 S.antilagBoot(S.extrasEnv)
 if not R.isR then S.exWalkBoot(S.extrasEnv); S.extrasBoot(S.extrasEnv); S.espxBoot(S.extrasEnv) end
+S.freeCamBoot = function(E)
+    local S, plr = E.S, E.plr
+    local Scrap = E.Scrap
+    local RS, UIS = game:GetService("RunService"), game:GetService("UserInputService")
+    local hubNow = _G.P1
+    local NAME = "ScrapFreeCam"
+    local F = { on = false, steer = false, lift = 0 }
+    S.freeCam = F
+    local view, pos, yaw, pitch, fast, stick = nil, nil, 0, 0, 0, Vector2.zero
+    local conns, fingers, turning, gui, mode = {}, {}, false, nil, nil
+    function F.flies() return F.on and not F.steer end
+    local function human() local c = plr.Character; return c and _q.FindFirstChildOfClass(c, "Humanoid") end
+    local function look() return CFrame.fromEulerAnglesYXZ(pitch, yaw, 0) end
+    local function turn(d, k)
+        yaw -= d.X * k
+        pitch = math.clamp(pitch - d.Y * k, -1.5, 1.5)
+    end
+    local function letGo()
+        turning, F.lift = false, 0
+        table.clear(fingers)
+        pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+    end
+    function F.stop()
+        if not F.on then return end
+        F.on = false
+        pcall(function() RS:UnbindFromRenderStep(NAME) end)
+        for _, c in ipairs(conns) do c:Disconnect() end
+        table.clear(conns)
+        if gui then gui:Destroy(); gui = nil end
+        letGo()
+        local v = workspace.CurrentCamera
+        if v then
+            v.CameraType = Enum.CameraType.Custom
+            if not (v.CameraSubject and v.CameraSubject.Parent) then v.CameraSubject = human() end
+        end
+    end
+    function F.watch()
+        local D, sum, n = S.distract, Vector3.zero, 0
+        for _, x in ipairs(D and D.list or {}) do if x.h.Parent then sum += x.h.Position; n += 1 end end
+        local at = n > 0 and sum / n or D and D.meet
+        if not at then return end
+        pitch = -0.7
+        pos = at - look().LookVector * 55
+    end
+    local function step(dt)
+        local v = workspace.CurrentCamera
+        if not v then return end
+        view = v
+        dt = math.min(dt, 0.1)
+        if stick.Magnitude > 0.15 then turn(Vector2.new(stick.X, -stick.Y) * dt, 2.4) end
+        local cf, hum = look(), human()
+        local move = hum and not F.steer and hum.MoveDirection or Vector3.zero
+        local go = Vector3.yAxis * F.lift
+        if move.Magnitude > 0.05 then
+            local ahead = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+            go += cf.LookVector * move:Dot(ahead) + cf.RightVector * move:Dot(cf.RightVector)
+        end
+        fast = go.Magnitude > 0.05 and math.min(fast + dt, 1.5) or 0
+        pos += go * (45 + 70 * fast) * dt
+        v.CameraType = Enum.CameraType.Scriptable
+        v.CFrame = CFrame.new(pos) * cf
+        v.Focus = CFrame.new(pos + cf.LookVector * 20)
+    end
+    local function count() local n = 0 for _ in pairs(fingers) do n += 1 end return n end
+    local function spread() local a, b for _, p in pairs(fingers) do if a then b = p else a = p end end return a and b and (a - b).Magnitude or 0 end
+    local function xy(i) return Vector2.new(i.Position.X, i.Position.Y) end
+    local function build()
+        if not (Scrap and E.parent) then return end
+        local new, C = Scrap.New, Scrap.Colors
+        gui = new("ScreenGui", { Name = NAME, ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 41 }, E.parent)
+        local box = new("Frame", { Name = "Buttons", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.4, 0), Size = UDim2.fromOffset(104, 176) }, gui)
+        local function button(i, text)
+            local b = new("TextButton", { Name = text, Text = text, AutoButtonColor = true, Position = UDim2.fromOffset(0, (i - 1) * 45), Size = UDim2.fromOffset(104, 40), BackgroundColor3 = C.base,
+                BackgroundTransparency = 0.15, TextColor3 = Color3.new(1, 1, 1), FontFace = Scrap.FontBlack, TextSize = 15 }, box)
+            Scrap.Round(b, 12)
+            return b
+        end
+        mode = button(1, "Keys: Fly")
+        if F.steer then mode.Text = "Keys: Lead" end
+        mode.Activated:Connect(function() F.steer = not F.steer; mode.Text = F.steer and "Keys: Lead" or "Keys: Fly" end)
+        for i, d in ipairs({ { "Up", 1 }, { "Down", -1 } }) do
+            local b = button(i + 1, d[1])
+            b.InputBegan:Connect(function(k) if k.UserInputType == Enum.UserInputType.Touch or k.UserInputType == Enum.UserInputType.MouseButton1 then F.lift, F.liftBy = d[2], k end end)
+        end
+        button(4, "To Twisteds").Activated:Connect(F.watch)
+    end
+    function F.start()
+        local v = workspace.CurrentCamera
+        if F.on or not v or v.CameraType == Enum.CameraType.Scriptable then return false end
+        view, F.on, stick, fast = v, true, Vector2.zero, 0
+        local l = v.CFrame.LookVector
+        pos, yaw, pitch = v.CFrame.Position, math.atan2(-l.X, -l.Z), math.asin(math.clamp(l.Y, -1, 1))
+        local function on(sig, f) conns[#conns + 1] = sig:Connect(f) end
+        on(UIS.InputBegan, function(i, taken)
+            if taken then return end
+            if i.UserInputType == Enum.UserInputType.MouseButton2 then
+                turning = true
+                UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+            elseif i.UserInputType == Enum.UserInputType.Touch then
+                local p, s = xy(i), v.ViewportSize
+                if p.X < s.X * 0.4 and p.Y > s.Y * 0.33 then return end
+                fingers[i] = p
+            end
+        end)
+        on(UIS.InputChanged, function(i, taken)
+            if fingers[i] then
+                local was, before = fingers[i], spread()
+                fingers[i] = xy(i)
+                if count() > 1 then pos += look().LookVector * (spread() - before) * 0.18 else turn(fingers[i] - was, 0.006) end
+            elseif turning and i.UserInputType == Enum.UserInputType.MouseMovement then turn(Vector2.new(i.Delta.X, i.Delta.Y), 0.005)
+            elseif i.UserInputType == Enum.UserInputType.MouseWheel and not taken then pos += look().LookVector * i.Position.Z * 12
+            elseif i.KeyCode == Enum.KeyCode.Thumbstick2 then stick = xy(i) end
+        end)
+        on(UIS.InputEnded, function(i)
+            fingers[i] = nil
+            if i == F.liftBy then F.lift, F.liftBy = 0, nil end
+            if i.UserInputType == Enum.UserInputType.MouseButton2 and turning then
+                turning = false
+                UIS.MouseBehavior = Enum.MouseBehavior.Default
+            end
+        end)
+        on(UIS.WindowFocusReleased, letGo)
+        build()
+        RS:BindToRenderStep(NAME, Enum.RenderPriority.Camera.Value + 1, function(dt)
+            if _G.P1 ~= hubNow then F.stop() return end
+            local ok, err = pcall(step, dt)
+            if not ok then F.err = tostring(err); warn("[hub] free camera: " .. F.err); F.stop(); F.rest = os.clock() + 5 end
+        end)
+        return true
+    end
+    local last = -99
+    function F.check()
+        local hum = human()
+        if S.autoDistract and S.distractBusy then last = os.clock() end
+        local want = S.X ~= nil and S.X.distractCam == true and S.autoDistract == true and hum ~= nil and hum.Health > 0 and os.clock() - last < 1.5
+        if F.on and not want then F.stop() elseif want and not F.on and os.clock() > (F.rest or 0) then F.start() end
+    end
+    task.spawn(function()
+        while S.freeCam == F and _G.P1 == hubNow do
+            local ok, err = pcall(F.check)
+            if not ok then F.err = tostring(err); warn("[hub] free camera: " .. F.err); pcall(F.stop); task.wait(3) end
+            task.wait(0.15)
+        end
+        pcall(F.stop)
+    end)
+    return F
+end
+S.freeCamBoot(S.masteryEnv)
 S.planHudBoot = function(E)
     local S, plr = E.S, E.plr
     local hubNow = _G.P1
