@@ -4,6 +4,103 @@ local own = shared.ScrapsMediocreHub
 for _, k in ipairs({ "ScrapHubFile", "ScrapForceTouch", "HubTelemetry", "ScrapQueued" }) do if shared[k] ~= nil then own[k] = shared[k] end end
 local _q = { IsA = game.IsA, FindFirstChild = game.FindFirstChild, FindFirstChildOfClass = game.FindFirstChildOfClass, FindFirstChildWhichIsA = game.FindFirstChildWhichIsA, FindFirstAncestor = game.FindFirstAncestor, FindFirstAncestorOfClass = game.FindFirstAncestorOfClass, FindFirstAncestorWhichIsA = game.FindFirstAncestorWhichIsA, GetChildren = game.GetChildren, GetDescendants = game.GetDescendants, IsDescendantOf = game.IsDescendantOf, IsAncestorOf = game.IsAncestorOf, GetAttribute = game.GetAttribute, Raycast = workspace.Raycast, GetPivot = workspace.GetPivot } local scrapRun = {}
 own.ScrapRun = scrapRun
+local function askInvite()
+  local LINK, FOLDER = "https://discord.gg/cScgyJSzqs", "Scrap's Mediocre Hub"
+  local FILE, PATIENCE = FOLDER .. "/HideInvite.flag", 20
+  local auto = shared.ScrapAuto == true
+  shared.ScrapAuto = nil
+  if own.InviteGui then pcall(function() own.InviteGui:Destroy() end); own.InviteGui = nil end
+  local hidden = own.InviteHidden == true
+  pcall(function() hidden = hidden or isfile(FILE) and readfile(FILE) == "1" end)
+  if auto or hidden then return end
+  if not game:IsLoaded() then game.Loaded:Wait() end
+  local rgb, CENTER, LEFT = Color3.fromRGB, Enum.TextXAlignment.Center, Enum.TextXAlignment.Left
+  local ACCENT, INK, WHITE, GREY = rgb(255, 138, 61), rgb(24, 14, 8), rgb(246, 246, 248), rgb(176, 176, 184)
+  local function make(class, props, parent, round)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    if _q.IsA(o, "GuiObject") then o.BorderSizePixel = 0 end
+    if round then local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, round); c.Parent = o end
+    o.Parent = parent
+    return o
+  end
+  local home
+  if gethui then pcall(function() home = gethui() end) end
+  if not home and pcall(function() return game:GetService("CoreGui").Name end) then home = game:GetService("CoreGui") end
+  local gui
+  local function hang(at) gui = make("ScreenGui", { Name = "ScrapInvite", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 2147483647, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, at) end
+  if not (home and pcall(hang, home)) then hang(game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")) end
+  own.InviteGui = gui
+  make("TextButton", { Name = "Shade", Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.45 }, gui)
+  local card = make("Frame", { Name = "Card", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(380, 236), BackgroundColor3 = rgb(20, 20, 23) }, gui, 16)
+  make("UIStroke", { Color = WHITE, Transparency = 0.9 }, card)
+  local size = make("UIScale", {}, card)
+  local function fit()
+    local room = gui.AbsoluteSize
+    if room.X > 0 and room.Y > 0 then size.Scale = math.clamp(math.min((room.X - 24) / 380, (room.Y - 24) / 236), 0.5, 1) end
+  end
+  fit()
+  gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+  local function text(name, words, y, h, px, color, bold)
+    return make("TextLabel", { Name = name, Text = words, Position = UDim2.fromOffset(24, y), Size = UDim2.new(1, -48, 0, h), BackgroundTransparency = 1, TextColor3 = color, TextSize = px,
+      Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium, TextWrapped = true, TextXAlignment = LEFT, TextYAlignment = Enum.TextYAlignment.Top }, card)
+  end
+  local title = text("Title", "Join the Discord server?", 22, 26, 20, WHITE, true)
+  local about = text("About", "Do you want to join the Discord server of Scrap's Mediocre Hub? Yes copies the invite link.", 54, 40, 14, GREY)
+  local function button(name, x, width, back, front)
+    return make("TextButton", { Name = name, Text = name, Position = UDim2.new(x, x == 0 and 24 or 5, 0, 104), Size = UDim2.new(width, width == 1 and -48 or -29, 0, 46), BackgroundColor3 = back, TextColor3 = front,
+      Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = CENTER }, card, 12)
+  end
+  local yes, no = button("Yes", 0, 0.5, ACCENT, INK), button("No", 0.5, 0.5, rgb(44, 44, 49), WHITE)
+  local never = false
+  local row = make("TextButton", { Name = "Never", Text = "", Position = UDim2.fromOffset(20, 158), Size = UDim2.new(1, -40, 0, 40), BackgroundTransparency = 1 }, card)
+  local box = make("Frame", { Name = "Box", Position = UDim2.new(0, 4, 0.5, -11), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = rgb(44, 44, 49) }, row, 6)
+  local tick = make("TextLabel", { Name = "Tick", Text = "✓", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextColor3 = INK, Font = Enum.Font.GothamBold, TextSize = 16, Visible = false }, box)
+  make("TextLabel", { Name = "Words", Text = "Don't show this again", Position = UDim2.fromOffset(36, 0), Size = UDim2.new(1, -36, 1, 0), BackgroundTransparency = 1, TextColor3 = WHITE, Font = Enum.Font.GothamMedium,
+    TextSize = 14, TextXAlignment = LEFT }, row)
+  row.Activated:Connect(function()
+    never = not never
+    tick.Visible, box.BackgroundColor3 = never, never and ACCENT or rgb(44, 44, 49)
+  end)
+  local clock = text("Clock", "", 204, 18, 12, GREY)
+  local answer
+  yes.Activated:Connect(function() answer = answer or "yes" end)
+  no.Activated:Connect(function() answer = answer or "no" end)
+  local function wait(sec, words, done)
+    local t0 = os.clock()
+    while gui.Parent and own.ScrapRun == scrapRun and not done() do
+      local left = sec - (os.clock() - t0)
+      if left <= 0 then break end
+      clock.Text = words:format(math.ceil(left))
+      task.wait(0.05)
+    end
+  end
+  wait(PATIENCE, "The hub starts without an answer in %d s", function() return answer ~= nil end)
+  if never then
+    own.InviteHidden = true
+    pcall(function()
+      if makefolder and not (isfolder and isfolder(FOLDER)) then makefolder(FOLDER) end
+      writefile(FILE, "1")
+    end)
+  end
+  if answer == "yes" and gui.Parent and own.ScrapRun == scrapRun then
+    local copy = setclipboard or toclipboard
+    local copied = copy ~= nil and pcall(copy, LINK)
+    title.Text = copied and "Invite link copied" or "Invite link"
+    about.Text = copied and "Paste it in your browser or in Discord to join." or "Your executor can't copy it. Select the link below or type it into your browser."
+    yes.Visible, no.Visible, row.Visible = false, false, false
+    make("TextBox", { Name = "Link", Text = LINK, ClearTextOnFocus = false, TextEditable = false, Position = UDim2.fromOffset(24, 96), Size = UDim2.new(1, -48, 0, 40), BackgroundColor3 = rgb(32, 32, 36), TextColor3 = WHITE,
+      Font = Enum.Font.GothamMedium, TextSize = 14, TextXAlignment = CENTER }, card, 10)
+    local go, on = button("Start the hub", 0, 1, ACCENT, INK), false
+    go.Position = UDim2.fromOffset(24, 148)
+    go.Activated:Connect(function() on = true end)
+    wait(copied and 8 or 30, "The hub starts in %d s", function() return on end)
+  end
+  if own.InviteGui == gui then own.InviteGui = nil end
+  pcall(function() gui:Destroy() end)
+end
+pcall(askInvite)
+if own.ScrapRun ~= scrapRun then return end
 local function takeOver(_G)
   if _G.P1 == nil then return true end
   local old = _G.P1
@@ -1534,6 +1631,7 @@ F.swsl = function()
     end)
     _G.TrackConn(steady)
 end
+F.swsl()
 
 local spr = S.spr
 local shown, server
@@ -6101,7 +6199,7 @@ local function picture(file, data)
     return ok2 and drawn or nil
 end
 local Win = Scrap.Window({
-    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.9.0", Tag = "BETA", Plain = true, Parent = pg,
+    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.10.0", Tag = "BETA", Plain = true, Parent = pg,
     Key = Enum.KeyCode.RightControl, Scale = zoomOf(), Touch = _G.ScrapForceTouch,
     Click = function() pcall(ps, sClick) end,
     Load = function()
@@ -11638,7 +11736,7 @@ end
             local code, why, address = whatToRun()
             if not code then return false, why, address end
             if _G.ScrapQueued then return true end
-            local ok = pcall(later, ("local ok, on = pcall(readfile, %q)\nif not ok or on ~= \"1\" then return end\nif not game:IsLoaded() then game.Loaded:Wait() end\ntask.wait(1)\n%s\n")
+            local ok = pcall(later, ("local ok, on = pcall(readfile, %q)\nif not ok or on ~= \"1\" then return end\nif not game:IsLoaded() then game.Loaded:Wait() end\ntask.wait(1)\n_G.ScrapAuto = true\n%s\n")
                 :format(HOMEDIR .. "/AutoRunAgain.flag", code))
             if ok then _G.ScrapQueued = true end
             return ok, "Your executor did not take the script for later."
