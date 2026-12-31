@@ -1721,6 +1721,39 @@ local function barStep()
     if value and value ~= shown then bar.Value = shown end
     if not busy and ch and _q.GetAttribute(ch, "StaminaFatigued") then ch:SetAttribute("StaminaFatigued", nil) end
 end
+local sipping, sipNext = false, 0
+function S.sips() return S.infStamina == true and spr.on and spr.hookOk == true end
+function S.sip(slot)
+    local ch = me.Character
+    local hum, st = ch and _q.FindFirstChildOfClass(ch, "Humanoid"), stats()
+    if sipping or tick() < sipNext or not (hum and st and hum.Health > 0) or not S.sips() then return false end
+    if working() or S.shActive or S.shTweening or S.elevMoving() or outOfBreath(ch) then return false end
+    if _q.GetAttribute(ch, "InfiniteStamina") == true or _q.GetAttribute(ch, "IceSkatingMode") == true then return false end
+    local item, max = slot.Value, number(_q.FindFirstChild(st, "Stamina"))
+    if not max then return false end
+    sipping = true
+    task.spawn(function()
+        local from, first, asking, a = tick(), server, false, 0
+        local ok, err = pcall(function()
+            tellGame(true)
+            while tick() - from < 1 and not working() and not S.shActive and hum.Parent and slot.Parent and slot.Value == item do
+                a += 0.3
+                hum:Move(Vector3.new(math.cos(a), 0, math.sin(a)))
+                if not asking and server and server < max and server ~= first then
+                    asking = true
+                    task.spawn(function() F.fis(slot); task.wait(0.05); asking = false end)
+                end
+                task.wait()
+            end
+        end)
+        pcall(tellGame, false)
+        pcall(hum.Move, hum, Vector3.zero)
+        sipNext = tick() + (slot.Value ~= item and 0.05 or 1)
+        sipping = false
+        if not ok then S.Core.report("soda", err) end
+    end)
+    return true
+end
 function S.StamRelease()
     S.stamSim = nil
     local st = stats()
@@ -2449,7 +2482,6 @@ do
         pumpkinRadius = 45, itemAuraRange = 10, autoStopFloor = 0, astroMinPillows = 0, uiSizeLevel = 5 }) do
         if S[name] == nil then S[name] = v end
     end
-    S.autoBarnaby, S.autoBarnabyGlide = false, false
     C.maxHeals, C.teleportWalkDist = C.maxHeals or 2, C.teleportWalkDist or 1
     S.buyOn = S.buyOn or function() return S.autoBuy == true end
     S.dandyCalmNow = S.dandyCalmNow or function() return false end
@@ -2473,7 +2505,7 @@ end
 do
     local store, past = {}, setmetatable({}, { __mode = "k" })
     local behind = {}
-    for name in ([[autoEnabled autoPanicTp autoSprint autoEncounter autoSkillcheck autoBarnaby autoBarnabyGlide instantBarnaby autoUseItems autoWasteHeals
+    for name in ([[autoEnabled autoPanicTp autoSprint autoEncounter autoSkillcheck instantBarnaby autoUseItems autoWasteHeals
         fireStop autoFreeIchorling autoCollectIchor autoFixLights autoDodgeTendrils autoSquirmEscape pickupEnabled safeTp autoConnieHide autoGigiClaw autoCollect
         autoTrickTreat autoPumpkins autoPickupPresents autoPlacePresents autoGiftPresents autoPickupTapeSupply autoBuildSnowman autoPickupStarPillows itemAura]]):gmatch("%S+") do
         behind[name], store[name] = true, rawget(S, name)
@@ -4230,7 +4262,6 @@ function Scrap.Window(o)
 	W.Recent = {}
 	for _, x in ipairs(type(saved.recent) == "table" and saved.recent or {}) do if type(x) == "string" and #x < 80 and #W.Recent < 6 then W.Recent[#W.Recent + 1] = x end end
 	W.Glass = math.clamp(tonumber(saved.glass) or 10, 0, 70)
-	W.Frost = saved.blur == true
 	W.Key = o.Key
 	pcall(function() if saved.key then W.Key = Enum.KeyCode[saved.key] end end)
 	local dirty = false
@@ -4240,7 +4271,7 @@ function Scrap.Window(o)
 		task.delay(0.6, function()
 			dirty = false
 			saved.folds, saved.accent, saved.calm = W.Folds, Scrap.Accent, Scrap.ReduceMotion
-			saved.theme, saved.glass, saved.blur, saved.key = Scrap.Theme, W.Glass, W.Frost, W.Key and W.Key.Name
+			saved.theme, saved.glass, saved.blur, saved.key = Scrap.Theme, W.Glass, nil, W.Key and W.Key.Name
 			saved.size, saved.recent = W.Size, W.Recent
 			o.Save(saved)
 		end)
@@ -4280,22 +4311,6 @@ function Scrap.Window(o)
 		W:Remember()
 	end
 
-	local lens
-	local function frost()
-		local want = W.Frost and W.Open
-		if want and not lens then
-			lens = Instance.new("BlurEffect")
-			lens.Name, lens.Size, lens.Parent = "ScrapBlur", 0, game:GetService("Lighting")
-			tween(lens, 0.4, { Size = 16 })
-		elseif lens and not want then
-			local old = lens
-			lens = nil
-			tween(old, 0.35, { Size = 0 })
-			task.delay(0.4, function() old:Destroy() end)
-		end
-	end
-	local function dropFrost() if lens then lens:Destroy(); lens = nil end end
-	function W:SetFrost(v) W.Frost = v == true; W:Remember() end
 
 	local TOP = 60
 	local top = new("Frame", { Name = "TitleBar", Size = UDim2.new(1, 0, 0, TOP), BackgroundTransparency = 1, Active = true, ZIndex = 3 }, main)
@@ -5895,7 +5910,6 @@ function Scrap.Window(o)
 		if not busy and W.Key and i.KeyCode == W.Key then W:Toggle() end
 	end)
 	on(RS.RenderStepped, function(dt)
-		pcall(frost)
 		if W.Open and not Scrap.ReduceMotion then
 			for _, pic in ipairs(W.Sway) do
 				if W:Shows(pic) and pages.Visible then
@@ -5928,7 +5942,6 @@ function Scrap.Window(o)
 		for _, c in ipairs(W.conns) do pcall(function() c:Disconnect() end) end
 		table.clear(followers); table.clear(index); table.clear(scrollers)
 		drag = nil
-		dropFrost()
 	end)
 	parkLauncher(true)
 	return W
@@ -6088,7 +6101,7 @@ local function picture(file, data)
     return ok2 and drawn or nil
 end
 local Win = Scrap.Window({
-    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.5.2", Tag = "BETA", Plain = true, Parent = pg,
+    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.5.9", Tag = "BETA", Plain = true, Parent = pg,
     Key = Enum.KeyCode.RightControl, Scale = zoomOf(), Touch = _G.ScrapForceTouch,
     Click = function() pcall(ps, sClick) end,
     Load = function()
@@ -6131,6 +6144,10 @@ Win.OnTab = function(_, t) SetTab(t.Page) end
 ui.Notify = function(msg, withErr, color, duration)
     if withErr then pcall(ps, sErr) end
     Win:Notify({ Text = msg, Icon = withErr and "triangle-alert" or "info", Color = color or (withErr and Scrap.Colors.danger or nil), Time = duration })
+end
+do
+    local show = ui.Notify
+    ui.Notify = function(text, ...) return show(Scrap.Say and Scrap.Say(text) or text, ...) end
 end
 _G.Notify = ui.Notify
 function ui.Notice(text)
@@ -6191,7 +6208,7 @@ Run it in the main game to see every tab.]=],
             local exec = "Your executor"
             pcall(function() local n = identifyexecutor(); if type(n) == "string" and n ~= "" then exec = n end end)
             local miss = table.concat(S.barnMissing or {}, ", ")
-            ui.Notify(exec .. " is missing functions the Barnaby switches need (" .. (miss ~= "" and miss or "unknown") .. "), so those are hidden.", true, nil, 10)
+            ui.Notify(exec .. " is missing functions Instant Barnaby needs (" .. (miss ~= "" and miss or "unknown") .. "), so it is hidden.", true, nil, 10)
         end)
     end
     local seen = false
@@ -6238,8 +6255,6 @@ ui.buildLook = function(page)
         OnChange = function(v) Scrap.SetAccent("hue:" .. v); markAccent(); Win:Remember() end })
     Scrap.Slider({ Parent = page, Name = "GlassRow", Text = "Transparency", Min = 0, Max = 70, Value = Win.Glass, Order = -0.92,
         OnChange = function(v) Win:SetGlass(v) end })
-    local _, frost = Scrap.Toggle({ Parent = page, Name = "FrostRow", Text = "Blur the game while the menu is open", State = Win.Frost, Order = -0.91, Pin = false })
-    frost.OnChanged(function(v) Win:SetFrost(v) end)
     local _, calm = Scrap.Toggle({ Parent = page, Name = "CalmRow", Text = "Less motion", State = Scrap.ReduceMotion, Order = -0.9, Pin = false })
     calm.OnChanged(function(v) Scrap.ReduceMotion = v; Win:Remember() end)
     local keyRow = Scrap.Row(page, "KeyRow", "Key that opens the menu", -0.89, { reserve = 120 })
@@ -8916,10 +8931,8 @@ switch(al, "Auto Stop Autofarm", "autoStopFloorEnabled", { at = 60, where = "run
 Book.box(al, "stop farm at floor", 61, "Auto Stop Autofarm", { key = "autoStopFloor", cfg = "stop farm at floor", min = 0, max = 9999 })
 
 local kl = run("Skillcheck Toggles", 2.2, "Skillcheck_Toggles")
-local arcade, instantly = S.barnBlocked and "never" or "run", (S.barnBlocked or S.instantBlocked) and "never" or "run"
-withFarm(switch(kl, "Auto Barnaby (Glide)", "autoBarnabyGlide", { at = 10, where = arcade, one = "barnaby" }), "off")
-withFarm(switch(kl, "Auto Barnaby", "autoBarnaby", { at = 20, where = arcade, one = "barnaby" }), "off")
-switch(kl, "Instant Barnaby", "instantBarnaby", { at = 50, where = instantly, one = "barnaby" })
+local instantly = (S.barnBlocked or S.instantBlocked) and "never" or "run"
+withFarm(switch(kl, "Instant Barnaby", "instantBarnaby", { at = 50, where = instantly }), "off")
 do
     local noWayBack = type(getcallbackvalue) ~= "function"
     local stuck, autoRow = false, nil
@@ -9579,7 +9592,7 @@ do
     S.aeBlacklist = S.aeBlacklist or {}
     local rows = {}
     for raw, m in pairs(P.mons) do
-        if not (m.isGrab or m.farmIgnore or m.aeIgnore) then
+        if not (m.isGrab or m.farmIgnore or m.aeIgnore and raw ~= "RodgerMonster") then
             S.aeBlacklist[raw] = S.aeBlacklist[raw] == true
             rows[#rows + 1] = { raw, split(raw), S.aeBlacklist[raw] }
         end
@@ -11717,20 +11730,20 @@ end)
 end)()
 do
     local N = {
-        ["Auto Teleport in Panic"] = "TP to Elevator In Panic",
-        ["Auto Stop Extracting"] = "Stop Extracting Near Twisteds",
-        ["Auto fix power boxes"] = "Auto Fix Power Boxes",
-        ["Auto Dodge (Tendrils, Blot Hands)"] = "Auto Dodge Tendrils and Blot Hands",
-        ["Auto Squirm Escape"] = "Auto Escape Squirm",
-        ["Auto Stop Autofarm"] = "Stop Farm at Floor",
+        ["Auto Teleport in Panic"] = "In Panic, TP to Elevator",
+        ["Auto Stop Extracting"] = "Near Twisteds, Stop Extracting",
+        ["Auto fix power boxes"] = "Fix Power Boxes Auto",
+        ["Auto Dodge (Tendrils, Blot Hands)"] = "Dodge Tendrils and Blot Hands Auto",
+        ["Auto Squirm Escape"] = "Escape Squirm Auto",
+        ["Auto Stop Autofarm"] = "At Floor, Stop Farm",
         ["stop farm at floor"] = "Floor to Stop at",
-        ["Auto Gigi Claw Machine"] = "Auto Play Gigi's Claw",
-        ["Auto Add Presents Under Tree"] = "Auto Put Presents Under Tree",
-        ["max gifts per player"] = "Max Gifts per Player",
-        ["Give gifts below C.H.E.E.R value"] = "Give Gifts Below C.H.E.E.R Value",
-        ["Prioritize Picking up event items"] = "Pick Up Event Items First",
-        ["Prioritize Picking up star pillows"] = "Pick Up Star Pillows First",
-        ["Exclude full researched twisteds"] = "Skip Fully Researched Twisteds",
+        ["Auto Gigi Claw Machine"] = "Play Gigi's Claw Auto",
+        ["Auto Add Presents Under Tree"] = "Put Presents Under Tree Auto",
+        ["max gifts per player"] = "Gifts per Player (Max)",
+        ["Give gifts below C.H.E.E.R value"] = "Below C.H.E.E.R Value, Give Gifts",
+        ["Prioritize Picking up event items"] = "First Pick Up Event Items",
+        ["Prioritize Picking up star pillows"] = "First Pick Up Star Pillows",
+        ["Exclude full researched twisteds"] = "Skip Twisteds Fully Researched",
         ["minimum pillows before using ability"] = "Minimum Pillows Before Using Ability",
         ["Pick up tapes"] = "Pick Up All Tapes",
         ["Pick up Research Capsules"] = "Pick Up All Research Capsules",
@@ -11745,11 +11758,65 @@ do
         ["Teleport to Fake Elevator"] = "TP to Fake Elevator",
         ["Walk Speed Enabled"] = "Enable Walk Speed",
         ["Extra speed"] = "Extra Speed",
-        ["Rejoin Lobby if Dead"] = "Rejoin Lobby When Dead",
+        ["Rejoin Lobby if Dead"] = "When Dead, Rejoin Lobby",
         ["Alternative fullbright"] = "Alternative Fullbright",
-        ["Start farming when elevator door opens"] = "Start Farm When Elevator Door Opens",
+        ["Start farming when elevator door opens"] = "When Elevator Door Opens, Farm Start",
+        ["Start Farm"] = "Farm Start",
+        ["Safe Hide Under Floor"] = "Under Floor Safe Hide",
+        ["Auto Dodge (Experimental Bobette)"] = "Dodge Bobette Auto (Experimental)",
+        ["Auto Distract"] = "Distract Auto",
+        ["Auto Hide"] = "Hide Auto",
+        ["Best Safe Hide (?)"] = "Safe Hide (Best?)",
+        ["Auto Collect Ichor Flasks"] = "Collect Ichor Flasks Auto",
+        ["Auto Pickup Star Pillows"] = "Star Pillows Auto Pickup",
+        ["Auto Pick Up Items"] = "Pick Up Items Auto",
+        ["Auto Use Heals"] = "Use Heals Auto",
+        ["Auto Use Items"] = "Use Items Auto",
+        ["Auto Buy"] = "Buy Auto",
+        ["Auto Buy (Dessa)"] = "Buy Auto (Dessa)",
+        ["Auto Buy Blacklist"] = "Blacklist: Buy Auto",
+        ["Auto Free Ichorling"] = "Free Ichorling Auto",
+        ["Auto Encounter"] = "Encounter Auto",
+        ["Auto Encounter Blacklist"] = "Blacklist: Encounter Auto",
+        ["Auto Sprint"] = "Sprint Auto",
+        ["Auto Vote"] = "Vote Auto",
+        ["Instant Barnaby"] = "Barnaby Instant",
+        ["Instant Skillcheck"] = "Skillcheck Instant",
+        ["Auto Skillcheck"] = "Skillcheck Auto",
+        ["Auto Pickup Event Supplies"] = "Event Supplies Auto Pickup",
+        ["Auto Pickup Presents"] = "Presents Auto Pickup",
+        ["Auto Build Snowman"] = "Build Snowman Auto",
+        ["Auto Gift Presents"] = "Gift Presents Auto",
+        ["Extract Treadmills First"] = "First Extract Treadmills",
+        ["Auto Use Ability"] = "Use Ability Auto",
+        ["Auto Heal at 1 Heart (Ginger)"] = "Heal at 1 Heart Auto (Ginger)",
+        ["Auto Inspire (Brusha)"] = "Inspire Auto (Brusha)",
+        ["Loop Max Speed"] = "Max Speed Loop",
+        ["Finish Nearly Done Machines First"] = "First Finish Nearly Done Machines",
+        ["Start Webhook Logging"] = "Webhook Logging Start",
+        ["Log Floor"] = "Floor Log",
+        ["Log Floor Items"] = "Floor Items Log",
+        ["Log Floor Twisteds"] = "Floor Twisteds Log",
+        ["Log Dandy Shop Items"] = "Dandy Shop Items Log",
+        ["Log Dessa Shop Items"] = "Dessa Shop Items Log",
+        ["Log Floor Status"] = "Floor Status Log",
+        ["Log Floor Blackouts"] = "Floor Blackouts Log",
+        ["Log Health"] = "Health Log",
+        ["Log Player Death and Stats"] = "Player Death and Stats Log",
+        ["Log Run Report"] = "Run Report Log",
+        ["Auto Start Config (Run)"] = "Config Auto Start (Run)",
+        ["Auto Run Script Again"] = "Run Script Again Auto",
+        ["Auto Reconnect"] = "Reconnect Auto",
+        ["Auto Join Run"] = "Join Run Auto",
+        ["Auto Join Run (Matchmaking)"] = "Join Run Auto (Matchmaking)",
+        ["Auto Join Run (Solo)"] = "Join Run Auto (Solo)",
+        ["Auto Start Config (Lobby)"] = "Config Auto Start (Lobby)",
+        ["Auto Collect Pumpkins"] = "Collect Pumpkins Auto",
+        ["Auto Pickup Pumpkins"] = "Pumpkins Auto Pickup",
+        ["Auto Pickup Collectibles"] = "Collectibles Auto Pickup",
+        ["Auto Trick or Treat"] = "Trick or Treat Auto",
     }
-    local ALONE = {}
+    local ALONE = { ["Extra speed"] = true }
     local long = {}
     for old in pairs(N) do if not ALONE[old] then long[#long + 1] = old end end
     table.sort(long, function(a, b) if #a ~= #b then return #a > #b end return a < b end)
@@ -11780,7 +11847,7 @@ do
         end
         for _, s in ipairs(Win.Sections) do if s.Label then put(s.Label, s.Label.Text) end end
         for _, d in ipairs(_q.GetDescendants(Win.Main)) do
-            if _q.IsA(d, "TextLabel") and (d.Name:find("^InfoLbl") or d.Name == "Label" and d.Parent.Name == "BtnInner") and not _q.FindFirstAncestor(d, "CfgListFrame") then put(d, d.Text) end
+            if _q.IsA(d, "TextLabel") and (N[d.Text] and not d.Parent.Name:find("^Cfg") and not d.Parent.Name:find("^Lib") or d.Name:find("^InfoLbl") or d.Name == "Label" and d.Parent.Name == "BtnInner") and not _q.FindFirstAncestor(d, "CfgListFrame") then put(d, d.Text) end
         end
     end
 end
@@ -11791,11 +11858,11 @@ do
         ["Wall Check"] = "A Twisted behind a wall doesn't scare the farm away. Shelves, chairs and windows don't count as walls, they see across those. It still lets go if the Twisted is after you, right up against the wall, or about to come through the door. Also works when you extract by hand with Auto Stop Extracting on.",
         ["Auto Teleport in Panic"] = "Teleports you to the elevator as soon as panic mode starts. If you are still outside in the last 10 seconds, it takes you there again. Works without Start Farm.",
         ["Auto Sprint"] = "Sprints for you while you move, and stops when it isn't needed.",
-        ["Auto Distract"] = "Keeps the Twisteds chasing you so everyone else can extract in peace. It pops up near each one, then hides in the fake elevator. Helps players who are being chased first. Experimental Bobette only follows whoever is on her naughty list (the fewest presents given), so she is yours when that is you. Hold a movement key or the thumbstick to lead them that way yourself. Leaves out Connie, Waxwell, Squirm, Rodger, Razzle and Dazzle, Blot, Dessa and Dioda, and Glisten until enraged. Keeps going with 1 or 2 hearts, so heal when you can. On an iced floor that puts you back every time, it stops and tells you. Turns Start Farm off.",
-        ["Auto Encounter"] = "Goes near each Twisted once so it counts for your research. Choose which ones to skip in Filters.",
+        ["Auto Distract"] = "Keeps the Twisteds chasing you so everyone else can extract in peace. It pops up near each one, then hides in the fake elevator. Helps players who are being chased first. Experimental Bobette only follows whoever is on her naughty list (the fewest presents given), so she is yours when that is you. Hold a movement key or the thumbstick to lead them that way yourself. Leaves out Connie, Waxwell, Squirm, Rodger, Razzle and Dazzle, Blot, Dessa and Dioda, and Glisten until enraged. Keeps going with 1 or 2 hearts, so heal when you can. While you skate on an iced floor, it glides around in front of them instead of hiding. If the floor keeps putting you back, it stops and tells you. Turns Start Farm off.",
+        ["Auto Encounter"] = "Rushes past each Twisted once so it counts for your research, and opens Rodger's fake capsule last. Rodger hits hard and far, so opening it is a small risk. Choose which ones to skip in Filters.",
         ["Auto Buy"] = "Buys items from Dandy's shop between floors. Anything with a red cross in Filters, Auto Buy Blacklist is skipped.",
         ["Auto Vote"] = "Votes for the best card after each floor, in the order you set in Filters, Card Vote Tiers.",
-        ["Auto Use Items"] = "Uses your items at the right moment. Set when for each item in Filters, Item Use Triggers.",
+        ["Auto Use Items"] = "Uses your items at the right moment. Set when for each item in Filters, Item Use Triggers. With Infinite Stamina on, sodas set to Stamina or Always are used right away: the hub really runs for a moment, so you lose 1 stamina and the game lets you drink. During a farm it lets go of the machine for that when nobody is near.",
         ["Auto Use Heals"] = "Uses a Bandage or Health Kit when you are missing hearts.",
         ["Max Heals"] = "The most healing items you want to carry. Any extra ones stay on the ground.",
         ["Auto Stop Extracting"] = "Lets go of the machine when a Twisted gets too close, so you can get away in time. With Wall Check on, a Twisted behind a wall doesn't count while the farm is working.",
@@ -11803,7 +11870,7 @@ do
         ["Auto Collect Ichor Flasks"] = "Picks up the Ichor Flasks lying around the floor.",
         ["Auto fix power boxes"] = "Fixes broken power boxes during a blackout to bring the lights back.",
         ["Auto Dodge (Experimental Bobette)"] = "Walks you out of her snowballs and to the side of her stomp, and shows a countdown over each ring. For when you play yourself: with Auto Farm, Safe Hide keeps you away from them.",
-        ["Auto Dodge (Tendrils, Blot Hands)"] = "Moves you out of the way when a tendril or one of Blot's hands is about to hit you.",
+        ["Auto Dodge (Tendrils, Blot Hands)"] = "Moves you out of the way when a tendril or one of Blot's hands is about to hit you. Right on top of one, it starts with a short hop.",
         ["Auto Squirm Escape"] = "Escapes for you when Twisted Squirm grabs you.",
         ["Auto Pick Up Items"] = "Picks up useful items on the floor, except the ones you blocked in Filters. It jumps from item to item without waiting, all floor long, and goes back for any the game missed.",
         ["Auto Hide"] = "While farming, moves you to safety when a Twisted is chasing you or is about to.",
@@ -11816,9 +11883,7 @@ do
         ["Auto Pickup Star Pillows"] = "Picks up Star Pillows for Astro: hops there the moment one lands and straight back.",
         ["Instant Skillcheck"] = "Finishes every skill check perfectly as soon as it appears.",
         ["Auto Skillcheck"] = "Presses each skill check at the right time. Slower than Instant Skillcheck.",
-        ["Auto Barnaby"] = "Plays the Barnaby arcade machine by jumping through the gaps.",
-        ["Auto Barnaby (Glide)"] = "Plays the Barnaby arcade machine by gliding smoothly through the gaps.",
-        ["Instant Barnaby"] = "Finishes the Barnaby arcade machine without playing it.",
+        ["Instant Barnaby"] = "Finishes the Barnaby arcade machine without playing it. Auto Farm switches it on and off with itself.",
         ["Auto Pickup Presents"] = "Picks up the Christmas presents on the floor.",
         ["Auto Add Presents Under Tree"] = "Puts the presents you carry under the Christmas tree.",
         ["Auto Gift Presents"] = "Gives presents to other players. Set the limits in the two boxes below.",
@@ -11835,7 +11900,7 @@ do
         ["Auto Use Ability"] = "Uses your Toon's ability for you. Set when in Filters, Automation Triggers.",
         ["Auto Use Ability (Healer)"] = "Uses a healing Toon's ability on hurt teammates.",
         ["minimum pillows before using ability"] = "Astro waits until you hold this many Star Pillows.",
-        ["Encounter Twisteds"] = "Goes near every Twisted on this floor once, right now.",
+        ["Encounter Twisteds"] = "Goes near every Twisted on this floor once, right now, and opens Rodger's fake capsule.",
         ["Pick up tapes"] = "Picks up every tape on this floor, right now.",
         ["Pick up Research Capsules"] = "Picks up every research capsule on this floor, right now.",
         ["Pick up all items"] = "Picks up every item on this floor that still fits in your slots, right now.",
@@ -11860,10 +11925,10 @@ do
         ["Trick or Treat"] = "Goes to the trick or treat door, right now.",
         ["Unlimited Ability Range"] = "Lets Shelly, Cosmo, Sprout, Soulvester, Goob and Scraps use their ability on teammates at any distance.",
         ["Shelly Boosts"] = "Who gets Shelly's boost. \"Whoever needs it\" gives everybody who is extracting one boost before anyone gets a second. Pick a name to boost only that player.",
-        ["Anti Lag Plus"] = "Trades looks for more FPS: no textures, no effects, flat surfaces and the lowest graphics. With Fullbright on, the lamps go off too. Everything comes back when you turn it off.",
+        ["Anti Lag Plus"] = "Trades looks for more FPS: no textures, no particles or glow, flat surfaces and the lowest graphics. With Fullbright on, the lamps go off too. Everything comes back when you turn it off.",
         ["Auto Heal at 1 Heart (Ginger)"] = "Goes to a teammate on their last heart, heals them from a safe spot and comes back. It waits until no Twisted is near them. Costs 100 tapes, more with several Gingers. Only works while you play Ginger.",
         ["Auto Inspire (Brusha)"] = "Paints the machine where most teammates are extracting, if there is a safe place to stand. The painting fills itself in. Only works while you play Brusha.",
-        ["Keep Glisten Company"] = "Stands near Twisted Glisten for a few seconds when Glisten gets lonely, so they don't get enraged. Skips it if a teammate is already there or no safe place is free.",
+        ["Keep Glisten Company"] = "Goes to Twisted Glisten when Glisten gets lonely and walks along with them until the bar is empty, so they don't get enraged. Skips it if somebody is already with them or no safe place is free. Doesn't work while Auto Distract is on.",
         ["Feed Gourdy"] = "Gives Twisted Gourdy an item before the rage bar fills up. The game picks which item. Heals and other good items are only risked when the bar is nearly full.",
         ["Calm Angry Dandy"] = "If nobody buys anything on two visits, Dandy gets angry, and a third brings Twisted Dandy. This buys one item in time, even with Auto Buy off. With Auto Buy off it picks the cheapest.",
         ["Auto Buy (Dessa)"] = "Buys from Dessa's shop with your tapes. Follows the same Auto Buy Blacklist and Max Heals.",
@@ -11881,7 +11946,7 @@ do
         ["Noclip"] = "Lets you walk through walls. Stays on while the farm runs, because the farm needs it.",
         ["Extraction Walk"] = "Lets you walk around fast while you extract. When the machine is done or a Twisted spots you, you teleport to where you walked. That teleport is for manual play and is off during Start Farm and Auto Distract. Careful: until then, the server and the Twisteds still see you at the machine. Doesn't work on treadmills.",
         ["Stuck Guard"] = "Gets Start Farm going again when it hangs. A job that takes far too long is stopped. If nothing happens for 25 to 40 seconds with a free machine and no Twisted close, it picks a new machine.",
-        ["Smart Sight"] = "Lets Start Farm use machines with a Twisted nearby, as long as the Twisted is far enough away, looking the other way and not coming closer. The farm also guesses where everybody will look in the next seconds, and changes machines just before it is seen. Off: any Twisted within 45 studs with a clear view blocks the machine.",
+        ["Smart Sight"] = "Lets Start Farm use machines with a Twisted nearby, as long as the Twisted is far enough away, not coming closer, and looks the other way or can't see that far. The farm also guesses where everybody will look in the next seconds, and changes machines just before it is seen. Off: any Twisted within 45 studs with a clear view blocks the machine.",
         ["Studs per 0.001 Seconds"] = "How far Extraction Walk moves you every thousandth of a second. 0.20 is 200 studs a second, a normal sprint is about 0.03.",
         ["Anti Memory Leak"] = "Stops drawing the game world to save memory during long farms. Your screen stays black until you switch it off.",
         ["Rejoin Lobby if Dead"] = "Sends you back to the lobby when you die, instead of spectating.",
@@ -11940,7 +12005,6 @@ do
         ["Accent"] = "The colour of switches, sliders and the selected tab.",
         ["Own accent colour"] = "Pick any accent colour by sliding through the rainbow.",
         ["Transparency"] = "How much of the game you see through the menu. The sheet behind the settings stays darker, so you can still read them.",
-        ["Blur the game while the menu is open"] = "Softly blurs the game behind the menu, so text is easier to read.",
         ["Less motion"] = "Turns off most animations.",
         ["Key that opens the menu"] = "Click it, then press the key you want to use.",
         ["Reset window size and place"] = "Puts the menu back in the middle at its normal size.",
@@ -11996,9 +12060,10 @@ do
         ["Item Use Triggers"] = "When Auto Use Items uses %s. Click to switch between Always, Conditions and Ignored. With Conditions, pick the moments below it.",
         ["Automation Triggers"] = "When %s may act. Click to switch between Always and Conditions. With Conditions, pick the moments below it.",
     }
-    for old, new in pairs(Scrap.Names or {}) do T[new] = T[new] or T[old] end
-    Scrap.TipFor = function(text, row)
-        if text == "Loop Max Speed" then return S.loopMaxTip and S.loopMaxTip() end
+    local was = {}
+    for old, new in pairs(Scrap.Names or {}) do was[new] = old; T[new] = T[new] or T[old] end
+    local function tipFor(text, row)
+        if text == "Loop Max Speed" or was[text] == "Loop Max Speed" then return S.loopMaxTip and S.loopMaxTip() end
         if row and B[row.Name] then return B[row.Name] end
         if row and row.Name:find("^CfgEntry_") then return "Click to pick this config, then press Load to use it or Save to overwrite it. The number says how many features it switches on." end
         local slot = text == "Config for the lobby" and "in the lobby" or text == "Config for runs" and "when a run starts"
@@ -12009,11 +12074,16 @@ do
         local l = s and L[s.Title]
         if l then return (l:gsub("%%s", function() return text end)) end
         if T[text] then return T[text] end
+        text = was[text] or text:gsub("^Use Ability Auto %(", "Auto Use Ability (")
         local toon = text:match("^Auto Use Ability %((.+)%)$")
         if toon then return "Uses " .. toon .. "'s ability at a good moment. Only works while you play " .. toon .. "." end
         local esp = text:match("^(.+) ESP$")
         if esp then return "Marks this through walls: " .. esp .. "." end
         if text:find("%(Labs%)$") or text:find("Hollow") then return "The same as in a normal run, but for that special run." end
+    end
+    Scrap.TipFor = function(text, row)
+        local tip = tipFor(text, row)
+        return tip and Scrap.Say and Scrap.Say(tip) or tip
     end
 end
 ;(function()
@@ -17144,8 +17214,8 @@ do
         if d < e.inst + (here and 5 or 7) then return false end
         local flat, look = Vector3.new(to.X, 0, to.Z), Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
         if flat.Magnitude < 1 or look.Magnitude < 0.1 then return false end
-        if flat.Unit:Dot(look.Unit) > e.cone - (here and 0.15 or 0.35) then
-            if here then turned[model] = os.clock() + 6 end
+        if d <= e.vis + (here and 4 or 8) and flat.Unit:Dot(look.Unit) > e.cone - (here and 0.12 or 0.25) then
+            if here then turned[model] = os.clock() + 3 end
             return false
         end
         local ok, pp = pcall(S.shMonPred, { model = model }, cf.Position)
@@ -20638,118 +20708,11 @@ local hookOk = okMod and type(GA) == "table"
         end)
     end
 
-local TOP, FLOOR, ROOM_UP, ROOM_DOWN = 15, -15, 1, 1.2
-local shapes = setmetatable({}, { __mode = "k" })
 local function golden(name) name = name:lower(); return name:find("coin", 1, true) ~= nil or name:find("gold", 1, true) ~= nil end
-local function shape(m)
-    local c = shapes[m]
-    if c and (#c.coins > 0 or tick() - c.at < 1) then return c end
-    c = { at = tick(), coins = {}, edge = 0, lo = FLOOR, hi = TOP }
-    shapes[m] = c
-    local x = _q.GetPivot(m).Position.X
-    for _, p in ipairs(_q.GetDescendants(m)) do
-        if _q.IsA(p, "BasePart") then
-            if golden(p.Name) then c.coins[#c.coins + 1] = p
-            elseif p.CanQuery then
-                local r, u, l, s, at = p.CFrame.RightVector, p.CFrame.UpVector, p.CFrame.LookVector, p.Size / 2, p.Position
-                local tall = math.abs(r.Y) * s.X + math.abs(u.Y) * s.Y + math.abs(l.Y) * s.Z
-                c.edge = math.max(c.edge, at.X - x + math.abs(r.X) * s.X + math.abs(u.X) * s.Y + math.abs(l.X) * s.Z)
-                if at.Y < 0 then c.lo = math.max(c.lo, at.Y + tall) else c.hi = math.min(c.hi, at.Y - tall) end
-            end
-        end
-    end
-    return c
-end
 local function live(s)
     local f = s and rawget(s, "Fish")
     return type(f) == "table" and not f.Destroyed and s.Disconnected == false and not s._countingDown and rawget(s, "SessionId") and f or nil
 end
-local function aim(s, f, under, over)
-    local x, one, two, oneX, twoX, coin, coinX, coinY = f.Part.Position.X, nil, nil, math.huge, math.huge, nil, math.huge, 0
-    local function gold(p, at) if at.X > x - 0.6 and at.X < coinX then coin, coinX, coinY = p, at.X, at.Y end end
-    for _, o in ipairs(s._objects) do
-        local m = o.Model
-        if m and m.Parent and not o.Destroyed then
-            if m.Name == "ObstacleSet" then
-                local c = shape(m)
-                local edge = _q.GetPivot(m).Position.X + c.edge
-                if edge > x - 0.6 then
-                    if edge < oneX then one, oneX, two, twoX = c, edge, one, oneX elseif edge < twoX then two, twoX = c, edge end
-                end
-                for _, p in ipairs(c.coins) do if p.Parent then gold(p, p.Position) end end
-            elseif golden(m.Name) then gold(m, _q.GetPivot(m).Position) end
-        end
-    end
-    local low, high = (one and one.lo or FLOOR) + under, (one and one.hi or TOP) - over
-    if high < low then low = (low + high) / 2; high = low end
-    if coin and coinX <= oneX and coinY > low and coinY < high then return coinY, coinX - x, coin, low, high end
-    local mid, half = (low + high) / 2, (high - low) / 2
-    if two then mid = math.clamp((two.lo + two.hi) / 2, mid - half * 0.5, mid + half * 0.5) end
-    return mid, nil, nil, low, high
-end
-local function pull(f)
-    local info = _q.FindFirstChild(workspace, "Info")
-    local g, float = info and _q.GetAttribute(info, "BarnabyGravity"), info and _q.GetAttribute(info, "BarnabyIntroFloat")
-    g = f.Acceleration_Y * (type(g) == "number" and g or 0.75)
-    return g, f.Weightless and (type(float) == "number" and float or 0.01) or 1
-end
-
-local function hop(dt)
-    local s, f = curInst, live(curInst)
-    if not f then return end
-    local g, float = pull(f)
-    local rise = 30 / math.max(math.abs(g), 0.01)
-    local want, _, _, low, high = aim(s, f, ROOM_DOWN, ROOM_UP)
-    local line = math.max(math.min(want - rise / 2, high - rise), low)
-    if f.Velocity_Y <= 0.2 and f.Part.Position.Y + math.max(-2, f.Velocity_Y + g * float * dt) * 60 * dt < line then
-        f:Jump()
-        pcall(s.PlaySoundOneShot, s, "Jump")
-    end
-end
-
-local gliding = setmetatable({}, { __mode = "k" })
-local function swim(s, f, dt)
-    local g, me = gliding[f], f.Part
-    local speed = s.GAME_CONFIG and s.GAME_CONFIG.SCREEN_WIDTH or 30
-    dt = math.clamp(dt, 0, 0.05)
-    if dt == 0 then return end
-    local want, left, coin = aim(s, f, ROOM_DOWN, ROOM_UP)
-    local stiff = math.clamp(4 * speed / math.max(left or 0, 1), 9, 15)
-    local y, vy, h = me.Position.Y, g.vy or f.Velocity_Y * 60, dt / 6
-    local from = y
-    for _ = 1, 6 do
-        vy = math.clamp(vy + (stiff * stiff * (want - y) - 2 * stiff * vy) * h, -1.2 * speed, 1.2 * speed)
-        y = y + vy * h
-    end
-    local a, float = pull(f)
-    g.vy, g.coin, g.lean = vy, coin, math.atan2(vy, speed)
-    f.Velocity_Y = (y - from) / (60 * dt) - a * float * dt
-end
-local function face(f)
-    local g, me = gliding[f], f.Part
-    me:PivotTo(CFrame.new(me.Position) * CFrame.Angles(0, 0, g.lean or 0) * CFrame.Angles(0, math.pi, 0))
-    local c = g.coin
-    local d = c and c.Parent and _q.GetPivot(c).Position - me.Position
-    if d and _q.IsA(c, "BasePart") and math.abs(d.X) < 1.6 and math.abs(d.Y) < 1.8 then c:PivotTo(_q.GetPivot(me)) end
-end
-local function takeOver(s)
-    local f = rawget(s, "Fish")
-    if type(f) ~= "table" or gliding[f] then return end
-    local was, orig = rawget(f, "tick"), f.tick
-    if type(orig) ~= "function" then return end
-    gliding[f] = { put = function() rawset(f, "tick", was) end }
-    rawset(f, "tick", function(self, dt, ...)
-        local on = S.autoBarnabyGlide and watching and s == curInst and self == live(s) and not self.IsSpinning
-        if not on then gliding[f].vy = nil; return orig(self, dt, ...) end
-        local ok, err = pcall(swim, s, self, dt)
-        if not ok then S.Core.report("barnaby", err) end
-        local r = orig(self, dt, ...)
-        if not self.Destroyed then pcall(face, self) end
-        return r
-    end)
-end
-S.Core.root:onStop(function() for _, g in pairs(gliding) do pcall(g.put) end end)
-
 local still
 local function clear(p)
     p.Transparency, p.CanQuery, p.CanTouch, p.CanCollide = 1, false, false, false
@@ -20803,7 +20766,7 @@ local function rest(s, f)
         end
     end
 end
-regC(game:GetService("RunService").RenderStepped, function(dt)
+regC(game:GetService("RunService").RenderStepped, function()
     local s = curInst
     if S.instantBarnaby and not S.instantBlocked then
         local f = live(s)
@@ -20811,14 +20774,11 @@ regC(game:GetService("RunService").RenderStepped, function(dt)
         return
     end
     if still then letGo() end
-    if not s then return end
-    if S.autoBarnabyGlide then takeOver(s)
-    elseif S.autoBarnaby then local ok, err = pcall(hop, dt); if not ok then S.Core.report("barnaby", err) end end
 end)
 S.Core.root:onStop(letGo)
 
 local lookT, looks, saidT = 0, 0, 0
-local function on() return S.autoBarnaby or S.autoBarnabyGlide or S.instantBarnaby end
+local function on() return S.instantBarnaby end
 local function notify(text, bad) if _G.Notify then pcall(_G.Notify, text, bad) end end
 local function isGame(t)
     if type(t) ~= "table" or t == GA then return false end
@@ -20833,21 +20793,18 @@ local function look()
     if type(getgc) == "function" then ok, all = pcall(getgc, true) end
     for _, t in ipairs(ok and type(all) == "table" and all or {}) do
         local fine, yes = pcall(isGame, t)
-        if fine and yes then curInst, enterT, looks = t, tick(), 0; notify("Auto Barnaby attached.", false); return end
+        if fine and yes then curInst, enterT, looks = t, tick(), 0; notify("Instant Barnaby attached.", false); return end
     end
     if hookOk then
         if looks >= 6 then
             looks, lookT = 0, tick() + 3
-            if tick() - saidT > 60 then saidT = tick(); notify("Auto Barnaby: still attaching to the machine…", false) end
+            if tick() - saidT > 60 then saidT = tick(); notify("Instant Barnaby: still attaching to the machine…", false) end
         end
     elseif type(getgc) ~= "function" or looks >= 12 then
         looks = 0
-        for _, k in ipairs({ "autoBarnaby", "autoBarnabyGlide", "instantBarnaby" }) do
-            S[k] = false
-            local row = ui[k .. "Tog"]
-            if row then pcall(row.SetState, false) end
-        end
-        notify("Auto Barnaby: " .. (type(getgc) == "function" and "couldn't attach to the game (executor limitation)." or "this executor can't read the game's Barnaby state."), true)
+        S.instantBarnaby = false
+        if ui.instantBarnabyTog then pcall(ui.instantBarnabyTog.SetState, false) end
+        notify("Instant Barnaby: " .. (type(getgc) == "function" and "couldn't attach to the game (executor limitation)." or "this executor can't read the game's Barnaby state."), true)
     end
 end
 
@@ -20931,9 +20888,8 @@ S.Core.every("switches", 0.3, function()
     local on = raw("autoEnabled")
     if on ~= farm then
         farm = on
-        if not R.isR and not S.barnBlocked then
-            if not on then flip("autoBarnabyTog", "autoBarnaby", false) end
-            if not on or not (S.autoBarnaby or S.instantBarnaby) then flip("autoBarnabyGlideTog", "autoBarnabyGlide", on) end
+        if not R.isR and not S.barnBlocked and not S.instantBlocked then
+            flip("instantBarnabyTog", "instantBarnaby", on)
         end
         flip("encounterTog", "autoEncounter", on)
     end
@@ -21516,6 +21472,37 @@ function DoAutoUseItems(gen, _, danger, ch)
     local name = used[1] and S.itemDisplayName(used[1]) or "None"
     say("autoUseLbl", "- Item Used: " .. name .. (#used > 1 and " +" .. #used - 1 or ""), used[1] and Th.green or Th.mgray)
     say("progLastItemUsedLbl", "Last Item Used: " .. name, used[1] and Th.green or Th.mgray)
+end
+
+do
+    local since, letGoT = nil, -9
+    S.SIP_HOLD = 1.5
+    local function soda()
+        for _, i in ipairs(R.ic or {}) do
+            if (i.name == "Pop" or i.name == "PopBottle") and not i.ignore and (i.always or i.stamina) then
+                local s = slotsWith(i.name)[1]
+                if s then return s end
+            end
+        end
+    end
+    S.Core.every("soda", 0.05, function()
+        local s = floorOn() and soda()
+        if not s then since = nil; return end
+        since = since or tick()
+        local gen = R.gag()
+        if not gen then S.sip(s); return end
+        if not S.autoEnabled or tick() - since < S.SIP_HOLD or tick() - letGoT < 4 or treadmill(gen) or IsPanicActive() or R.gcc() > 0 then return end
+        local at = _q.GetPivot(gen).Position
+        if IsCachedMonsterNearPosition(at, 45, true, false) or S.pumpkinThreat(at, 45) or S.elevTenNear(at) then return end
+        letGoT = tick()
+        S.pillowUntil = tick() + 2.5
+        S.stopDecodeNow()
+        local till, item = tick() + 0.5, s.Value
+        while tick() < till and not S.sip(s) do task.wait() end
+        till = tick() + 0.7
+        while tick() < till and s.Parent and s.Value == item and R.gcc() == 0 do task.wait() end
+        S.pillowUntil = 0
+    end, function() return not R.isR and S.autoUseItems and S.infStamina and plr.Character ~= nil and _q.GetAttribute(plr.Character, "InfiniteStamina") ~= true and _q.GetAttribute(plr.Character, "IceSkatingMode") ~= true end)
 end
 
 local opened = {}
@@ -22918,8 +22905,8 @@ function Plan.seenIn(g)
     if f and tick() - f.t < 0.2 then return f.v end
     local at, v = Plan.spot(g), 99
     for _, e in ipairs(Cache.monsterPositions) do
+        if e.model.Parent and g ~= Plan.forced and Plan.shunned(e, at) then v = 0; break end
         if e.farmEligible and e.model.Parent then
-            if g ~= Plan.forced and Plan.shunned(e, at) then v = 0; break end
             for _, t in ipairs(Plan.AHEAD) do
                 if t >= v then break end
                 local ok, yes = pcall(notices, e, at, t)
@@ -23122,7 +23109,7 @@ function Plan.refuge(at, part)
             local ring = #S.getThreatPartsNear(spot, 45) > 0 or S.elevTenNear(spot) or S.pumpkinThreat(spot, 45)
             local room = not ring and math.min(Plan.room(spot), Plan.straight(spot) + 1) or 0
             if room > math.max(2.6, there + 0.8) then
-                local v = math.min(room, 9) + math.min(Plan.seenIn(g), 7) * 0.5
+                local v = math.min(room, 9) + math.min(Plan.seenIn(g), 7) * 0.5 + (Plan.wish(g) < -1000 and -20 or 0)
                 if not top or v > top then best, top = g, v end
             end
         end
@@ -23317,7 +23304,7 @@ end
 local function push()
 local FREE, REACH, LONGEST, DROP = 3, K.tenGenR, 2.5, 10
 local FOUR = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
-S.tenGenR, S.TEN_TW_GAP = REACH, 22
+S.tenGenR, S.TEN_TW_GAP, S.TEN_HOP = REACH, 22, 18
 function S.tenMargin(x, z, y, list, need)
     local best = 60
     for _, h in ipairs(list) do
@@ -23362,7 +23349,9 @@ local function scout(root)
     for _, p in ipairs(Plrs:GetPlayers()) do skip[#skip + 1] = p.Character end
     rp.FilterType, rp.FilterDescendantsInstances, rp.RespectCanCollide = Enum.RaycastFilterType.Exclude, skip, true
     local ok, near = pcall(function() return S.FP.list(root.Position, 95) end)
-    local e = { from = root.Position, near = ok and near or {}, speed = S.kmSpeed(root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")) }
+    local op = OverlapParams.new()
+    op.FilterType, op.FilterDescendantsInstances, op.RespectCanCollide, op.MaxParts = Enum.RaycastFilterType.Exclude, skip, true, 1
+    local e = { op = op, from = root.Position, near = ok and near or {}, speed = S.kmSpeed(root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")) }
     function e.ground(p)
         local hit = _q.Raycast(workspace, p + Vector3.new(0, 4, 0), Vector3.new(0, -(DROP + 14), 0), rp)
         return hit ~= nil and hit.Position.Y >= e.from.Y - DROP
@@ -23437,6 +23426,7 @@ local function run(root, new)
     local hum = root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")
     local start, planT, way, dir = tick(), -1, {}, nil
     local markP, markT, bad, badT = root.Position, tick(), nil, 0
+    local hop = S.tenMargin(markP.X, markP.Z, markP.Y, S.tenHazards(new), 14) < 0
     while hum and tick() - start < LONGEST do
         rs.Heartbeat:Wait()
         if not root.Parent or hum.Health <= 0 or denied() then return end
@@ -23454,6 +23444,16 @@ local function run(root, new)
                 if turn[1] then way = turn end
             end
             if not way[1] then return end
+            if hop then
+                hop = false
+                local off = (way[1] - p) * Vector3.new(1, 0, 1)
+                local at = p + off.Unit * math.min(off.Magnitude, S.TEN_HOP)
+                if off.Magnitude > 4 and not e.wall(p, at - p) and e.ground(at) and e.gap(at) > 6 and #workspace:GetPartBoundsInRadius(at + Vector3.new(0, 1, 0), 1.5, e.op) == 0 then
+                    root.CFrame = CFrame.new(at) * root.CFrame.Rotation
+                    markP, markT, p = at, now, at
+                    S.tenHops = (S.tenHops or 0) + 1
+                end
+            end
         end
         local d = (way[1] - p) * Vector3.new(1, 0, 1)
         if d.Magnitude < 1.2 then table.remove(way, 1)
@@ -23570,9 +23570,9 @@ local function freeGround(root, spots)
         for _, s in ipairs(spots) do d = math.min(d, (p - s).Magnitude) end
         return d
     end
-    local from, need = root.Position, C.tendrilDodgeRange or 25
+    local from, need = root.Position, math.max(C.tendrilDodgeRange or 25, 19)
     local best, at = gap(from), nil
-    for _, far in ipairs({ 15, 11, 8 }) do
+    for _, far in ipairs({ 15, 21, 11, 8 }) do
         for i = 1, 12 do
             local dir = Vector3.new(math.cos(i * math.pi / 6), 0, math.sin(i * math.pi / 6))
             local wall = _q.Raycast(workspace, from, dir * (far + 2.5), rp)
@@ -24421,7 +24421,14 @@ end, true)
 
 local meet = {}
 _G.AE = meet
-local QUICK, PAUSE, TRY, RUN, RUN_GOURDY, RUN_PANIC, WIDE = 0.12, 0.5, 2.5, 10, 15, 15, 10
+local QUICK, PAUSE, RUN, RUN_GOURDY, RUN_PANIC, WIDE = 0.03, 0.4, 10, 15, 10, 10
+local LOOK = { stay = 0.8, MIN = 0.25, MAX = 1.2, ICE = 0.65, TIMES = 3, IDLE = 0.12, FOLLOW = 5 }
+S.AELook = LOOK
+local function lookFor(e, before)
+    local s = math.min(LOOK.stay * (1 + 0.4 * before), LOOK.MAX)
+    return S.icedOver() and math.max(s, LOOK.ICE) or s
+end
+local function noticed(took) LOOK.stay = math.clamp(took * 1.15 + 0.05, LOOK.MIN, LOOK.stay + 0.2) end
 local DEADLY = { DyleMonster = true, DandyMonster = true }
 local NEVER = { TwistedDessa = true, DessaMonster = true, TwistedDioda = true, DiodaMonster = true }
 local GRABS = { GoobMonster = true, ScrapsMonster = true, GigiMonster = true }
@@ -24487,7 +24494,8 @@ local function lay(at)
     plate.CanCollide, plate.CFrame, plate.Parent = true, CFrame.new(at - Vector3.new(0, 0.2, 0)), workspace
     spot = at
 end
-local function leave() spot, leftT = nil, tick() end
+local function leave0() spot, leftT = nil, tick() end
+local leave = leave0
 local function sweep()
     if not plate or spot then return end
     local root = me()
@@ -24561,7 +24569,7 @@ local function above(e)
     local y = p.Y - up
     if e.m.Name ~= "ConnieMonster" then
         local roof = roofAbove(p, 200, e.m)
-        y = math.min(roof and math.max(roof - 5, p.Y + 3) or math.huge, p.Y + (DEADLY[e.m.Name] and 28 or 20))
+        y = math.min(roof and math.max(roof - 5, p.Y + 3) or math.huge, p.Y + (DEADLY[e.m.Name] and 28 or (tries[e.m] or 0) > 0 and 15 or 20))
     end
     local at = clearOf(Vector3.new(p.X, y + up, p.Z))
     if not at then
@@ -24572,6 +24580,57 @@ local function above(e)
     lay(at - Vector3.new(0, up, 0))
     R.TpTo(root, CFrame.new(at))
     hum:MoveTo(at)
+end
+local baits, opened = {}, setmetatable({}, { __mode = "k" })
+S.Core.World.watch("rodger's bait", { names = { FakeCapsule = true } }, function(o) baits[o] = true end, true)
+local function promptIn(o) return _q.IsA(o, "ProximityPrompt") and o or _q.FindFirstChildWhichIsA(o, "ProximityPrompt", true) end
+local function nextBait(root)
+    if S.aeBlacklist and S.aeBlacklist.RodgerMonster or S.excludeFullResearch and (S.researchOf("RodgerMonster") or 0) >= 100 then return nil end
+    local best, top
+    for o in pairs(baits) do
+        if not o.Parent then baits[o] = nil
+        elseif (opened[o] or 0) < 3 and _q.IsDescendantOf(o, workspace) then
+            local body = _q.IsA(o, "BasePart") and o or _q.IsA(o, "Model") and o.PrimaryPart or _q.FindFirstChildWhichIsA(o, "BasePart", true)
+            local p = body and promptIn(o)
+            local d = p and p.Enabled and (root and (body.Position - root.Position).Magnitude or 0)
+            if d and (not top or d < top) then best, top = { o = o, at = body.Position, p = p }, d end
+        end
+    end
+    return best
+end
+local function rodgerUp(at)
+    for _, e in ipairs(S.twistedsNow()) do
+        if e.m.Name == "RodgerMonster" and (e.at.Position - at).Magnitude < 60 and (_q.GetAttribute(e.m, "Attacking") == true or _q.GetAttribute(e.m, "Chasing") == true or chasesMe(e.m)) then return true end
+    end
+    return false
+end
+local function openBait(root, b)
+    opened[b.o] = (opened[b.o] or 0) + 1
+    WaitForSafeHideRelease()
+    leave0()
+    local okPing, ping = pcall(function() return plr:GetNetworkPing() end)
+    local till = tick() + math.clamp((okPing and tonumber(ping) or 0.1) * 2 + 0.3, 0.4, 1)
+    local u, won = S.underBegin(), false
+    local ok, err = pcall(function()
+        repeat
+            local to = S.underAt(root, b.at)
+            if (root.Position - to).Magnitude > 3 then
+                S.icedRelay(root, to)
+                root.CFrame, root.AssemblyLinearVelocity = CFrame.new(to), Vector3.zero
+            end
+            if b.p.Parent and b.p.Enabled then S.promptNow(b.p) end
+            rs.Heartbeat:Wait()
+            won = not _q.IsDescendantOf(b.o, workspace) or not (b.p.Parent and b.p.Enabled) or rodgerUp(b.at)
+        until won or tick() >= till or me() ~= root
+    end)
+    S.underEnd(u)
+    local now0, pad = me(), S.emergencyBasePart()
+    if now0 and pad then
+        now0.CFrame, now0.AssemblyLinearVelocity = S.panicHideCF(pad), Vector3.zero
+    end
+    if not ok then S.Core.report("rodger's bait", err) end
+    if won then opened[b.o] = 9; S.baitsOpened = (S.baitsOpened or 0) + 1 end
+    return won
 end
 local function toLift(root)
     local base = R.fb()
@@ -24585,6 +24644,7 @@ local function shelter(root)
     elseif S.safeHide and S.safeHideEnter then S.safeHideEnter(root, 3, 15, "seen") end
 end
 
+local lookT, idleStep = 0, 0
 local target, since, startT, done, yielded, idleT, manual = nil, 0, nil, false, false, nil, false
 local floorT, panicT, stepT = nil, 0, 0
 local function wanted() return S.autoEncounter and S.autoEnabled and S.trigOk("encounter") end
@@ -24598,7 +24658,7 @@ end
 function meet.busy()
     if manual then return true end
     if S.panicLate() or done or yielded or grabbers() then idleT = nil; return false end
-    if target or S.encounterActive or S.floorIdle() or R.IDec() or othersHave() then idleT = nil; return true end
+    if target or S.encounterActive or S.floorIdle() or R.IDec() or othersHave() or nextBait() then idleT = nil; return true end
     idleT = idleT or tick()
     if tick() - idleT > 20 then done, idleT = true, nil; return false end
     return true
@@ -24609,6 +24669,8 @@ local function step()
     sweep()
     if manual then return end
     local now, panic = tick(), IsPanicActive()
+    if not target and now - idleStep < LOOK.IDLE then return end
+    idleStep = now
     local dt = math.min(now - stepT, 0.5)
     stepT = now
     if not (R.ifa() or panic) then floorT = nil; if target or S.encounterActive then rest() end; return end
@@ -24635,21 +24697,36 @@ local function step()
     local t = target
     if t then
         local m = t.m
+        if met[m] and since > 0 then noticed(now - since) end
         if not m.Parent or met[m] or astroAsleep(m) then met[m] = true; t = nil
-        elseif now - since >= TRY then
+        elseif now - since >= lookT then
             tries[m] = (tries[m] or 0) + 1
-            if tries[m] >= 3 or m.Name == "ConnieMonster" then met[m] = true end
+            LOOK.stay = math.min(LOOK.stay * 1.1, LOOK.MAX)
+            if tries[m] >= (panic and 2 or LOOK.TIMES) or m.Name == "ConnieMonster" then met[m] = true end
             t = nil
         elseif chasesOther(m) then t = nil end
     end
     if not t then
         t = nearest(prospects(), root)
         since, lastT = now, 0
+        lookT = t and lookFor(t, tries[t.m] or 0)
     end
     target = t
     if t then
         yielded, S.encounterActive, startT = false, true, startT or now
-        if now - lastT >= PAUSE or S.elevTenNear and S.elevTenNear(root.Position) then lastT = now; above(t) end
+        local first = lastT == 0
+        local off = (t.at.Position - root.Position) * Vector3.new(1, 0, 1)
+        if first or now - lastT >= PAUSE or now - lastT > 0.1 and (off.Magnitude > LOOK.FOLLOW or S.elevTenNear and S.elevTenNear(root.Position)) then
+            above(t)
+            lastT = tick()
+            if first then since = lastT end
+        end
+    elseif nextBait(root) then
+        yielded, S.encounterActive, startT = false, true, startT or now
+        openBait(root, nextBait(root))
+        root = me()
+        if root then shelter(root) end
+        if not nextBait(root) then rest() end
     elseif othersHave() then
         if not yielded then yielded = true; finish(root) else rest() end
     elseif gourdySleeps then
@@ -24671,9 +24748,10 @@ function _G.Additionals.encounter()
     if grabbers() then say("Not with Goob, Scraps or Gigi around: they would grab you out of the air.", true); return end
     local been, count = {}, 0
     for _, e in ipairs(S.twistedsNow()) do if chasesMe(e.m) then been[e.m] = true end end
-    if not nearest(prospects(true), root, been) then say("No Twisteds Found.", true); return end
+    if not nearest(prospects(true), root, been) and not nextBait(root) then say("No Twisteds Found.", true); return end
     manual = true
     regSpawn(function()
+        local bait
         local home, till = root.CFrame, tick() + 5
         local function look() for _, e in ipairs(S.twistedsNow()) do if not been[e.m] and chasesMe(e.m) then been[e.m] = true; count += 1 end end end
         local ok, err = pcall(function()
@@ -24682,7 +24760,7 @@ function _G.Additionals.encounter()
                 if not e then break end
                 S.encounterActive = true
                 local from, jump = tick(), 0
-                while not been[e.m] and e.m.Parent and tick() < till and tick() - from < TRY and me() == root do
+                while not been[e.m] and e.m.Parent and tick() < till and tick() - from < LOOK.MAX and me() == root do
                     if tick() - jump >= PAUSE then jump = tick(); above(e) end
                     task.wait(QUICK)
                     look()
@@ -24690,10 +24768,16 @@ function _G.Additionals.encounter()
                 end
                 been[e.m] = true
             end
+            local b = me() == root and not grabbers() and nextBait(root)
+            if b then
+                if openBait(root, b) then count += 1 end
+                bait = b.at
+            end
         end)
         manual = false
         rest()
-        if me() == root then
+        if me() == root and bait and (home.Position - bait).Magnitude < 45 then shelter(root)
+        elseif me() == root then
             R.TpTo(root, home)
         end
         if not ok then S.Core.report("encounter", err) end
@@ -24733,7 +24817,7 @@ S.distractBoot = function(E)
     local function iceFloor() return (S.iceFloor or S.icedOver)() == true end
     local function iced()
         local ch = plr.Character
-        return ch ~= nil and _q.GetAttribute(ch, "IceSkatingMode") == true
+        return ch ~= nil and (_q.GetAttribute(ch, "IceSkatingMode") == true or S.icedOver() == true)
     end
     local function hopTime()
         local ok, ping = pcall(function() return plr:GetNetworkPing() end)
@@ -26659,6 +26743,192 @@ S.distractBoot = function(E)
         return final
     end
 
+    local skater = {}
+    do
+    local ICE = { SPEED = 45, GAP = 1.7, STAY = 1, LOOK = 0.12 }
+    D.ICE = ICE
+    local sk = { jumps = {}, up = true, upT = -9, downT = -9, at = nil, goal = nil, look = -9, pull = -9 }
+    local function skJump() table.insert(sk.jumps, 1, os.clock()); sk.jumps[7] = nil end
+    local function skFree(n) return os.clock() - (sk.jumps[n or 1] or -9) > ICE.GAP end
+    function sk.top()
+        local home = sky()
+        if tendrilGap(home) >= 34 then return home end
+        local best, gap = home, tendrilGap(home)
+        for _, far in ipairs({ 40, 60 }) do
+            for i = 0, 7 do
+                local at = home + Vector3.new(math.cos(i * math.pi / 4) * far, 0, math.sin(i * math.pi / 4) * far)
+                local k = tendrilGap(at)
+                if k > gap and _q.Raycast(workspace, at, Vector3.new(0, -300, 0), sk.rp) then best, gap = at, k end
+            end
+            if gap >= 34 then break end
+        end
+        return best
+    end
+    local function skGround(w, root, m)
+        local ground = _q.Raycast(workspace, w + Vector3.new(0, 4, 0), Vector3.new(0, -16, 0), sk.rp)
+        if not ground then return nil end
+        local up, foot = 13, Vector3.new(w.X, ground.Position.Y + 3, w.Z)
+        local top = roofAbove(foot, 60, m)
+        if top then up = math.clamp(top - foot.Y - 5, 8, up) end
+        return foot + Vector3.new(0, up + lift(root), 0)
+    end
+    local function skSees(y, at)
+        if not notices(y, at) then return false end
+        local z = y.h.Position + Vector3.new(0, 2, 0)
+        return _q.Raycast(workspace, z, at - z, sk.rp) == nil
+    end
+    local function skRate(at, list, now, lead, sees)
+        local score, views = 0, 0
+        for _, y in ipairs(list) do
+            if y.h.Parent and now >= (restUntil[y.m] or 0) then
+                local held, age = chaser(y.m) == true, now - (visited[y.m] or 0)
+                local d = (y.h.Position - at).Magnitude
+                if (sees or notices)(y, at) then
+                    views += 1
+                    score += held and 40 + math.min(age / trait(y.m).keep, 1.5) * 30 or 60
+                elseif d < 90 then score -= sees and d < trait(y.m).near and 6 or 0; score -= (d - trait(y.m).near) * (held and 0.5 or 0.35) end
+                if d < 22 then score -= (22 - d) * 4 end
+            end
+        end
+        if lead then score -= flatD(at, lead) * 0.02 end
+        local wd = toWork(at)
+        if wd < 50 then score -= (50 - wd) * 0.8 end
+        if stalledAt(at) then score -= 60 end
+        return score, views
+    end
+    local function skStep(list, all, ppl, root)
+        local now, here = os.clock(), sk.at
+        local lead = meet and flatD(here, meet) > 14 and meet or nil
+        local best, top = nil, nil
+        if steerSafe(all, ppl, here, false) then best, top = here, skRate(here, list, now, lead, skSees) + 3 end
+        local tries = {}
+        for i = 0, 35 do
+            local a, r = (i % 12) * math.pi / 6, i < 12 and 7 or i < 24 and 15 or 26
+            local spot = here + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+            if steerSafe(all, ppl, spot, false) then
+                local score = skRate(spot, list, now, lead)
+                if not top or score > top then tries[#tries + 1] = { at = spot, score = score } end
+            end
+        end
+        table.sort(tries, function(p, q) return p.score > q.score end)
+        for i = 1, math.min(#tries, 10) do
+            if top and tries[i].score <= top then break end
+            local spot = tries[i].at
+            local ok = not _q.Raycast(workspace, here, spot - here, sk.rp)
+            for _, y in ipairs(ok and all or {}) do
+                if y.h.Parent and (y.h.Position - (here + spot) / 2).Magnitude < math.max(17, LEAP[y.m.Name] or 0) then ok = false break end
+            end
+            spot = ok and skGround(spot - Vector3.new(0, 13 + lift(root), 0), root, list[1].m)
+            if spot and steerSafe(all, ppl, spot, false) then
+                local score = skRate(spot, list, now, lead, skSees)
+                if not top or score > top then best, top = spot, score end
+            end
+        end
+        return best
+    end
+    local function skFetch(list, all, ppl, root, hum)
+        local seen = {}
+        for _ = 1, 3 do
+            local x = pick(list, ppl, seen)
+            if not x then return nil end
+            seen[x.m] = 9
+            local group = groupOf(x, list)
+            local off, bad = offsetFor(group, all, ppl, hum, root)
+            local mid = middle(group)
+            if off and not bad and mid and not tooClose(all, mid + off, 19) then return mid + off, x end
+        end
+        return nil
+    end
+    function skater.reset() sk.at = nil end
+    function skater.round(list)
+        local t0 = os.clock()
+        local all, ppl = allTwisteds(), others()
+        meeting(list, ppl)
+        uncut()
+        sk.rp = wallRay()
+        local before = t0
+        while os.clock() - t0 < 2.2 do
+            local ch, root, hum = body()
+            if not ch or not floorOn() or _G.P1 ~= hubNow or not iced() or wish() then break end
+            local now = os.clock()
+            local dt = math.min(now - before, 0.1)
+            before = now
+            if lastPut and sk.at and now - sk.pull > 0.5 and (root.Position - lastPut).Magnitude > 15 then
+                D.pulled += 1
+                sk.pull, sk.at, sk.goal, sk.up = now, root.Position, nil, false
+                skJump()
+                local note = floorNote()
+                note.back += 1
+                if note.back >= 2 then
+                    note.back = 0
+                    note.undone += 1
+                    if note.undone >= 2 then note.off = true end
+                    D.why, D.pauseUntil, D.iceAway = "pulled back on ice", now + 5, not note.off and now + 0.4 or nil
+                    sk.at, sk.up = nil, true
+                    return lastPut
+                end
+            elseif sk.at and not sk.up and now - sk.pull > 6 then
+                local note = floorNote()
+                note.undone, note.back = 0, 0
+            end
+            if not sk.at then sk.at, sk.up, sk.upT = sk.top(), true, now; skJump() end
+            local hide = resting() or grabFlag(all) or grabbed(sk.at)
+            if sk.up then
+                if tendrilGap(sk.at) < 30 then sk.at = sk.top() end
+                if not hide and now - sk.upT > hopTime() and skFree(2) then
+                    local spot, x = skFetch(list, all, ppl, root, hum)
+                    if spot then sk.at, sk.up, sk.downT, sk.goal, sk.look, sk.who = spot, false, now, nil, now, x; skJump(); used(spot) end
+                end
+            else
+                local away = hide or dangerAt(sk.at) or tooClose(all, sk.at, 16)
+                if not away and now - sk.look > ICE.LOOK then
+                    sk.look = now
+                    sk.goal = skStep(list, all, ppl, root)
+                    if not sk.goal then away = tooClose(all, sk.at, 18) end
+                    local views, free, mine = 0, 0, 0
+                    sk.seen = {}
+                    for _, y in ipairs(list) do
+                        if y.h.Parent and now >= (restUntil[y.m] or 0) then
+                            local c = chaser(y.m) == true
+                            if c then mine += 1; fails[y.m] = 0 end
+                            if skSees(y, sk.at) then views += 1; sk.seen[y.m] = true elseif not c or now - (visited[y.m] or 0) > trait(y.m).keep * 0.5 then free += 1 end
+                        end
+                    end
+                    local stay = views == 0 and 0.5 or ICE.STAY * (1 + views / math.max(free, 1) * 0.6)
+                    if free > 0 and now - sk.downT > stay and skFree(2) then
+                        if sk.who and sk.who.m.Parent and chaser(sk.who.m) ~= true then
+                            local m = sk.who.m
+                            fails[m] = (fails[m] or 0) + 1
+                            if fails[m] >= 4 then restUntil[m], fails[m] = now + 12, 0 end
+                        end
+                        away = true
+                    end
+                end
+                if away then
+                    sk.at, sk.up, sk.upT, sk.goal = sk.top(), true, now, nil
+                    skJump()
+                    if hide then D.hides += 1 else D.dodges += 1 end
+                elseif sk.goal then
+                    local way = sk.goal - sk.at
+                    if way.Magnitude > 0.05 then sk.at += way.Unit * math.min(way.Magnitude, ICE.SPEED * dt) end
+                end
+            end
+            put(root, sk.at, true, sk.up and 30 or nil)
+            if not sk.up then
+                for _, y in ipairs(list) do if sk.seen and sk.seen[y.m] and y.h.Parent then visited[y.m] = now end end
+                D.act = "visit"
+            else D.act = hide and "dodge" or "visit" end
+            local kd, kn = math.huge, "-"
+            for _, y in ipairs(all) do if y.h.Parent then local k = (y.h.Position - sk.at).Magnitude if k < kd then kd, kn = k, y.m.Name end end end
+            if kd < 60 then table.insert(trail, 1, { t = now, d = kd, n = kn, w = "skate" }); trail[90] = nil end
+            sample(list)
+            RunSvc.Heartbeat:Wait()
+        end
+        D.rounds += 1
+        return lastPut
+    end
+    end
+
     local function stand(all, root, home)
         if IsPanicActive() then
             local real = S.realElevBase()
@@ -26768,7 +27038,9 @@ S.distractBoot = function(E)
                 end
                 if S.hideOnly then escort, steered = nil, nil
                 elseif wish() and #list > 0 then escort = nil else planEscort(list, others()) end
-                local down = drop(list)
+                local skating = iced() and not S.hideOnly and #list > 0 and not wish() and not resting()
+                if skating then skater.round(list) else skater.reset() end
+                local down = skating or drop(list)
                 for _ = 1, 3 do
                     if down or not ready() or iceFloor() or rescued() then break end
                     uncut()
@@ -26783,7 +27055,7 @@ S.distractBoot = function(E)
                     D.pauseUntil = os.clock() + 2
                     if not S.hideOnly and not floorSays.off and os.clock() - (D.toldStuck or -99) > 20 then D.toldStuck = os.clock(); ui.Notify("Auto Distract: I cannot hide at this spot. Walk a few steps away, nothing protects you here.") end
                     return
-                else
+                elseif not skating then
                     local at = window(list)
                     local _, r2 = body()
                     if at and r2 and Vector2.new(r2.Position.X - at.X, r2.Position.Z - at.Z).Magnitude > 8 then D.pulled += 1 end
@@ -28394,7 +28666,8 @@ S.extrasBoot = function(E)
     G.room = room
 
     local SAFE = 45
-    local function trip(name, at, seconds, free, stay, here)
+    local function trip(name, at, seconds, free, stay, here, safe)
+        local SAFE = safe or SAFE
         local ch = plr.Character
         local root, hum = body(ch)
         if not root then return false, "no body" end
@@ -28629,29 +28902,57 @@ S.extrasBoot = function(E)
     end
     G.rage = rage
     local COMPANY = 19
-    local last = {}
+    local last, bars = {}, {}
+    local function sees(part, mine, m)
+        local list = { m, plr.Character }
+        local t = team(); if t then list[#list + 1] = t end
+        for _, k in ipairs({ "Monsters", "Generators" }) do local f = S.roomChild(k); if f then list[#list + 1] = f end end
+        ray.FilterDescendantsInstances = list
+        return _q.Raycast(workspace, part.Position, mine.Position - part.Position, ray) == nil
+    end
     local function glisten(m, root)
         if _q.GetAttribute(m, "GlistenActivated") == true then G.why.glisten = "already enraged"; return end
         local part = _q.FindFirstChild(m, "HumanoidRootPart")
         if not part then return end
-        for _, c in ipairs(_q.GetChildren(team())) do
-            local r = c ~= plr.Character and body(c)
-            if r and (r.Position - part.Position).Magnitude < 22 then last[m] = os.clock(); G.why.glisten = "a teammate is there"; return end
-        end
-        if (root.Position - part.Position).Magnitude < 22 then last[m] = os.clock(); return end
         local r = rage(m)
+        local was = bars[m]
+        bars[m] = r
+        if r and was and r < was - 0.005 then last[m] = os.clock(); G.why.glisten = "somebody is with them"; return end
+        if not (r and was) or r - was > 0.1 then
+            for _, c in ipairs(_q.GetChildren(team())) do
+                local b = body(c)
+                if b and (b.Position - part.Position).Magnitude < 22 and sees(part, b, m) then last[m] = os.clock(); G.why.glisten = "somebody is with them"; return end
+            end
+        end
         last[m] = last[m] or os.clock()
-        if not (_q.GetAttribute(m, "GlistenRageTier") == "normal" or r and r >= 0.35 or not r and os.clock() - last[m] > 18) then G.why.glisten = "calm"; return end
+        if not (_q.GetAttribute(m, "GlistenRageTier") == "normal" or r and r >= 0.4 or not r and os.clock() - last[m] > 18) then G.why.glisten = "calm"; return end
         local at = beside(part, COMPANY, { m })
         if not at then G.why.glisten = "no safe place next to them"; return end
-        local ok, why = trip("glisten", at, 14, m, function(t, mine)
-            if _q.GetAttribute(m, "GlistenActivated") == true or not m.Parent then return true end
-            if (mine.Position - part.Position).Magnitude > 23 or (mine.Position - part.Position).Magnitude < 9 then return true end
+        local lookT, moveT, blind = 0, 0, 0
+        local ok, why = trip("glisten", at, 24, m, function(t, mine)
+            if _q.GetAttribute(m, "GlistenActivated") == true or not m.Parent or not X.glistenSit then return true end
             local now = rage(m)
-            return t > 12 or t > 3 and now ~= nil and now <= 0.03
-        end)
+            if t > 22 or now ~= nil and t > 1 and now <= 0.03 or now == nil and t > 12 then return true end
+            local to = mine.Position - part.Position
+            local flat = Vector3.new(to.X, 0, to.Z)
+            local d = to.Magnitude
+            if t >= lookT then
+                lookT = t + 0.25
+                blind = d < 24 and sees(part, mine, m) and 0 or blind + 1
+                if blind >= 3 and t >= moveT then
+                    local new = beside(part, 14, { m }) or beside(part, COMPANY, { m })
+                    if new and room(new, m) >= 24 then kit.go(mine, CFrame.new(new)) end
+                    blind, moveT = 0, t + 1.5
+                elseif blind == 0 and (d > 19 or d < 8) and flat.Magnitude > 0.5 then
+                    local hum = plr.Character and _q.FindFirstChildOfClass(plr.Character, "Humanoid")
+                    if hum then pcall(function() hum:MoveTo(part.Position + flat.Unit * 14) end) end
+                end
+            end
+            return false
+        end, nil, r and (r >= 0.8 and 24 or r >= 0.6 and 34) or nil)
+        bars[m] = rage(m)
         if ok then last[m] = os.clock() end
-        G.why.glisten = ok and "kept company" or why
+        G.why.glisten = ok and "kept company" or why or "had to leave early"
     end
     local KEEP = { Bandage = true, HealthKit = true, Valve = true, SmokeBomb = true, EjectButton = true, ExtraHeart = true }
     function G.mayFeed(slots, r)
@@ -29240,7 +29541,7 @@ S.antilagBoot = function(E)
     local FLAT = Enum.Material.SmoothPlastic
     local KEEP = { [FLAT] = true, [Enum.Material.Glass] = true, [Enum.Material.ForceField] = true, [Enum.Material.Ice] = true, [Enum.Material.Glacier] = true }
     local OFF = { ParticleEmitter = true, Trail = true, Smoke = true, Fire = true, Sparkles = true, Clouds = true,
-        BloomEffect = true, SunRaysEffect = true, DepthOfFieldEffect = true, BlurEffect = true, ColorCorrectionEffect = true }
+        BloomEffect = true, SunRaysEffect = true, ColorCorrectionEffect = true }
     local PART = { Part = true, MeshPart = true, WedgePart = true, CornerWedgePart = true, UnionOperation = true, TrussPart = true }
     local LIGHT = { PointLight = true, SpotLight = true, SurfaceLight = true }
     local saved, lights, queue, head, tail, conns = {}, {}, {}, 1, 0, {}
