@@ -3760,7 +3760,7 @@ function Scrap.Terminal(o)
 
 	local sf = new("ScrollingFrame", { Name = "Lines", CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollBarThickness = W.Touch and 3 or 0, ScrollBarImageColor3 = WHITE, ScrollBarImageTransparency = 0.8, ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 3 }, box)
-	list(sf, 3)
+	list(sf, 6)
 	local sc = W:Scroller(sf, box)
 
 	local foot = new("Frame", { Name = "Foot", BackgroundTransparency = 1, ZIndex = 4 }, box)
@@ -3771,6 +3771,11 @@ function Scrap.Terminal(o)
 	local hintB = new("TextButton", { Name = "Hint", FontFace = MONO, TextSize = 13, TextColor3 = C.faint, TextXAlignment = LEFT, TextTruncate = Enum.TextTruncate.AtEnd, Visible = false, ZIndex = 6 }, foot)
 	tippable(hintB, { Text = "Finish the command" })
 	local hintAll
+
+	local tabs = new("Frame", { Name = "Tabs", BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 4 }, box)
+	list(tabs, 6, true)
+	local TAB = W.Touch and 32 or 28
+	local runsPanel, reflow, openHit
 
 	local n, lines, width, wide, rows, place = 0, {}, 600, false, {}, "hub"
 	local help, placeHelp
@@ -3827,7 +3832,8 @@ function Scrap.Terminal(o)
 			greet.Position, greet.Size = UDim2.fromOffset(30, y), UDim2.fromOffset(col - 24, 58)
 			wall.Position, wall.Size = UDim2.fromOffset(30 + col, 35), UDim2.new(0, 1, 1, -35)
 			local x = 30 + col + 26
-			sf.Position, sf.Size = UDim2.fromOffset(x, 52), UDim2.new(1, -x - 10, 1, -100)
+			tabs.Position, tabs.Size = UDim2.fromOffset(x, 48), UDim2.new(1, -x - 24, 0, TAB)
+			sf.Position, sf.Size = UDim2.fromOffset(x, 58 + TAB), UDim2.new(1, -x - 10, 1, -106 - TAB)
 			foot.Position, foot.Size = UDim2.new(0, x, 1, -42), UDim2.new(1, -x - 16, 0, 26)
 		else
 			s = w < 420 and 52 or 66
@@ -3836,7 +3842,8 @@ function Scrap.Terminal(o)
 			greet.Position, greet.Size = UDim2.fromOffset(x, 48), UDim2.new(1, -x - 14, 0, 30)
 			sub.Position, sub.Size = UDim2.fromOffset(x, 80), UDim2.new(1, -x - 14, 0, 34)
 			sum.Position, sum.Size = UDim2.fromOffset(14, 48 + s + 10), UDim2.new(1, -28, 0, 20)
-			sf.Position, sf.Size = UDim2.fromOffset(14, 82 + s), UDim2.new(1, -18, 1, -82 - s - 38)
+			tabs.Position, tabs.Size = UDim2.fromOffset(14, 84 + s), UDim2.new(1, -28, 0, TAB)
+			sf.Position, sf.Size = UDim2.fromOffset(14, 92 + s + TAB), UDim2.new(1, -18, 1, -92 - s - TAB - 38)
 			foot.Position, foot.Size = UDim2.new(0, 14, 1, -34), UDim2.new(1, -28, 0, 26)
 		end
 		face.Size, sharp.Size = UDim2.fromOffset(s, s), UDim2.fromOffset(s, s)
@@ -3845,6 +3852,8 @@ function Scrap.Terminal(o)
 		footer()
 		drawBoard(grow)
 		if help then placeHelp() end
+		if runsPanel then runsPanel.Position, runsPanel.Size = sf.Position, sf.Size end
+		if reflow then reflow() end
 	end
 
 	local scans, boots = 0, 0
@@ -3963,7 +3972,174 @@ function Scrap.Terminal(o)
 		if low then toEnd() end
 	end
 	function api.Print(rich) line(rich); toEnd() end
-	function api.Clear() for _, l in ipairs(lines) do l:Destroy() end table.clear(lines) end
+	function api.Clear() for _, l in ipairs(lines) do l:Destroy() end table.clear(lines); openHit = nil end
+
+	local cards = setmetatable({}, { __mode = "k" })
+	local WORD = { you = "You", it = "It", also = "Also", note = "Note" }
+	local function mono(parent, props)
+		local l = new("TextLabel", { FontFace = MONO, TextSize = 13, TextColor3 = C.sub, TextXAlignment = LEFT, ZIndex = 3 }, parent)
+		for k, v in pairs(props) do l[k] = v end
+		return l
+	end
+	local function hearts(parent, left, lost, heal, most)
+		local r = new("Frame", { Name = "Hearts", Size = UDim2.new(1, 0, 0, 16), BackgroundTransparency = 1 }, parent)
+		local total = math.max(left + (heal and 0 or lost), most or 0)
+		if total <= 6 then
+			for i = 1, total do
+				local back = heal and i > left - lost and i <= left
+				icon(r, "heart", 14, { Position = UDim2.fromOffset((i - 1) * 18, 1), ImageColor3 = back and HOT.heal or i <= left + (heal and 0 or lost) and HOT.hit or C.faint, ImageTransparency = i <= left and 0 or i <= left + lost and not heal and 0.55 or 0.7, ZIndex = 3 })
+			end
+			return r, total * 18 + 6
+		end
+		return r, 0
+	end
+	local function hearted(x) return x == 1 and "1 heart" or x .. " hearts" end
+	function api.Entry(e, fresh)
+		local low = sc.Max() - (sc.target or sf.CanvasPosition.Y) < 40
+		n += 1
+		local kind, left, lost = e.kind, math.max(0, math.floor(e.left or 0)), math.clamp(math.floor(e.n or 1), 1, 20)
+		local place_ = (e.floor > 0 and "Floor " .. e.floor .. ", " or "") .. e.time
+		local f = new("Frame", { Name = "Entry", Size = UDim2.new(1, -14, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = kind == "death" and HOT.death or WHITE, BackgroundTransparency = kind == "death" and 0.84 or kind == "heal" and 0.975 or 0.95, LayoutOrder = n, ZIndex = 2 }, sf)
+		f:SetAttribute("Kind", kind)
+		local quiet = f.BackgroundTransparency
+		round(f, 9)
+		new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, kind == "heal" and 6 or 10), PaddingBottom = UDim.new(0, kind == "heal" and 6 or 10) }, f)
+		local flow = list(f, kind == "heal" and 2 or 8)
+		flow.VerticalAlignment = Enum.VerticalAlignment.Top
+		local side = new("Frame", { Name = "Side", BackgroundTransparency = 1, LayoutOrder = 1 }, f)
+		local info = new("Frame", { Name = "Info", BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2 }, f)
+		list(info, 3)
+		local stamp
+		if kind == "heal" then
+			mono(side, { Name = "Kind", Text = "Healed", FontFace = MONOB, TextColor3 = HOT.heal, Size = UDim2.fromOffset(60, 18) })
+			local h, w = hearts(side, left, lost, true, e.max)
+			h.Position = UDim2.fromOffset(62, 1)
+			mono(h, { Text = w == 0 and "+" .. lost .. ", " .. left .. " left" or "+" .. lost, Position = UDim2.fromOffset(w, 0), Size = UDim2.new(1, -w, 1, 0), TextSize = 12 })
+		else
+			mono(side, { Name = "Kind", Text = kind == "death" and "Killed by" or "Hit " .. e.nth .. " by", FontFace = MONOB, TextSize = 12, TextColor3 = HOT[kind] or C.sub, Size = UDim2.new(1, 0, 0, 16) })
+			mono(side, { Name = "Who", Text = e.who .. (e.unsure and " (maybe)" or ""), FontFace = MONOB, TextSize = 18, TextColor3 = Color3.fromHex(e.color), Position = UDim2.fromOffset(0, 17), Size = UDim2.new(1, 0, 0, 24), TextTruncate = Enum.TextTruncate.AtEnd })
+			if kind == "hit" then
+				local h, w = hearts(side, left, lost, false, e.max)
+				h.Position = UDim2.fromOffset(0, 46)
+				mono(h, { Name = "Cost", Text = "-" .. hearted(lost), Position = UDim2.fromOffset(w, 0), Size = UDim2.new(1, -w, 1, 0), TextSize = 12, TextColor3 = C.text })
+			else mono(side, { Name = "Cost", Text = "The run ended here", Position = UDim2.fromOffset(0, 46), Size = UDim2.new(1, 0, 0, 16), TextSize = 12, TextColor3 = C.text, TextTruncate = Enum.TextTruncate.AtEnd }) end
+		end
+		stamp = mono(side, { Name = "Stamp", Text = place_, TextSize = 12, TextColor3 = C.faint, TextTruncate = Enum.TextTruncate.AtEnd })
+		local facts, fold, all = {}, nil, fresh == true
+		local most = kind == "heal" and 2 or 5
+		if #e.facts <= most + 1 then most = #e.facts end
+		local was
+		for i, x in ipairs(e.facts) do
+			local r = new("Frame", { Name = "Fact", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = i }, info)
+			list(r, 0, true).VerticalAlignment = Enum.VerticalAlignment.Top
+			if kind ~= "heal" then mono(r, { Name = "Key", Text = x[1] == was and "" or WORD[x[1]] or x[1], FontFace = MONOB, TextColor3 = Color3.fromHex(x[3]), TextYAlignment = Enum.TextYAlignment.Top, Size = UDim2.fromOffset(46, 17), LayoutOrder = 1 }) end
+			mono(r, { Name = "Say", Text = (x[2]:gsub("^%l", string.upper)), TextColor3 = kind == "heal" and C.faint or C.text, TextWrapped = true, TextYAlignment = kind == "heal" and Enum.TextYAlignment.Center or Enum.TextYAlignment.Top, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, kind == "heal" and 0 or -46, 0, kind == "heal" and 18 or 17), LayoutOrder = 2 })
+			facts[i], was = r, x[1]
+		end
+		info.Visible = #facts > 0
+		local function folded(open)
+			all = open
+			for i, r in ipairs(facts) do r.Visible = all or i <= most end
+			if fold then fold.Text = all and "Show less" or "Show " .. #facts - most .. " more" end
+		end
+		if #facts > most then
+			fold = paint(new("TextButton", { Name = "Fold", FontFace = MONOB, TextSize = 12, TextXAlignment = LEFT, Size = UDim2.new(1, 0, 0, W.Touch and 28 or 20), LayoutOrder = 99, ZIndex = 5 }, info), "TextColor3", "accent")
+			tippable(fold, { Text = "Show more or less" })
+			fold.MouseButton1Click:Connect(function() click(); folded(not all); if openHit == folded then openHit = nil end end)
+		end
+		if fresh and kind ~= "heal" then if openHit then openHit(false) end; openHit = folded end
+		folded(all)
+		local function lay()
+			local room = sf.Size.X.Offset + width - 38
+			local two = room >= 500
+			flow.FillDirection = two and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
+			local tall = kind == "heal" and 18 or two and 84 or 62
+			side.Size = two and UDim2.fromOffset(kind == "heal" and 300 or 186, tall) or UDim2.new(1, 0, 0, tall)
+			info.Size = two and UDim2.new(1, kind == "heal" and -308 or -194, 0, 0) or UDim2.new(1, 0, 0, 0)
+			if kind ~= "heal" and two then stamp.Position, stamp.Size, stamp.TextXAlignment = UDim2.fromOffset(0, 67), UDim2.new(1, 0, 0, 16), LEFT
+			else stamp.Position, stamp.Size, stamp.TextXAlignment = UDim2.new(1, -120, 0, 0), UDim2.fromOffset(two and 112 or 120, kind == "heal" and 18 or 16), Enum.TextXAlignment.Right end
+		end
+		lay()
+		cards[f] = lay
+		lines[#lines + 1] = f
+		if #lines > 200 then table.remove(lines, 1):Destroy() end
+		if fresh and W:Shows(sf) and not Scrap.ReduceMotion then
+			local base = f.BackgroundColor3
+			f.BackgroundColor3, f.BackgroundTransparency = HOT[kind] or WHITE, 0.6
+			tween(f, 1.6, { BackgroundTransparency = quiet, BackgroundColor3 = base }, QUAD)
+		end
+		if fresh then freshen() end
+		if low or not fresh then toEnd() end
+	end
+	function reflow() for f, lay in pairs(cards) do if f.Parent then lay() end end end
+
+	local function runWords(r) return r.hits == 0 and r.deaths == 0 and "No hits" or (r.hits == 1 and "1 hit" or r.hits .. " hits") .. (r.deaths > 0 and ", died" or "") end
+	local function closeRuns() if runsPanel then runsPanel:Destroy(); runsPanel = nil end end
+	local function openRuns(all, view)
+		closeRuns()
+		if help and help.on then api.Help(false) end
+		runsPanel = new("TextButton", { Name = "RunsPanel", Text = "", BackgroundColor3 = look[1], BackgroundTransparency = 0, Active = true, Position = sf.Position, Size = sf.Size, ZIndex = 9 }, box)
+		local s = new("ScrollingFrame", { Name = "Runs", Size = UDim2.fromScale(1, 1), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = W.Touch and 3 or 0, ScrollBarImageColor3 = WHITE, ScrollBarImageTransparency = 0.8,
+			ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 9 }, runsPanel)
+		list(s, 5)
+		W:Scroller(s, runsPanel)
+		for i = 3, #all do
+			local r = all[i]
+			local b = new("TextButton", { Name = "RunRow", Text = "", Size = UDim2.new(1, -14, 0, 48), BackgroundColor3 = WHITE, BackgroundTransparency = r.key == view and 0.86 or 0.95, LayoutOrder = i, ZIndex = 9 }, s)
+			round(b, 9)
+			tippable(b, { Text = "Run row" })
+			feedback(b, b, { BackgroundTransparency = r.key == view and 0.86 or 0.95 }, { BackgroundTransparency = 0.88 }, { BackgroundTransparency = 0.84 })
+			mono(b, { Name = "When", Text = r.when, FontFace = MONOB, TextColor3 = C.text, Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -110, 0, 18), ZIndex = 10 })
+			mono(b, { Name = "Floor", Text = r.floor > 0 and "Floor " .. r.floor or "", Position = UDim2.new(1, -102, 0, 6), Size = UDim2.fromOffset(90, 18), TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 10 })
+			mono(b, { Name = "What", Text = runWords(r) .. (r.who and r.hits > 1 and ", most by " .. r.who or r.who and ", by " .. r.who or ""), TextSize = 12, TextColor3 = r.hits + r.deaths == 0 and HOT.heal or C.sub, Position = UDim2.fromOffset(12, 25), Size = UDim2.new(1, -24, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 10 })
+			b.MouseButton1Click:Connect(function() click(); closeRuns(); if o.OnRun then o.OnRun(r.key) end end)
+		end
+		local del = new("TextButton", { Name = "Forget", Text = "Delete all runs before this one", FontFace = MONO, TextSize = 12, TextColor3 = rgb(255, 118, 108), Size = UDim2.new(1, -14, 0, 34), LayoutOrder = 1000, ZIndex = 9 }, s)
+		tippable(del, { Text = "Delete all runs before this one" })
+		local sure = false
+		del.MouseButton1Click:Connect(function()
+			click()
+			if not sure then sure = true; del.Text = "Press again to delete them, they can't come back"; return end
+			closeRuns()
+			if o.OnForget then o.OnForget() end
+		end)
+	end
+	local drawnTabs
+	function api.Tabs(all, view)
+		local key = tostring(view) .. width .. (look[1]:ToHex())
+		for i, r in ipairs(all) do key ..= "|" .. r.key .. r.hits .. r.deaths .. (i > 2 and r.floor or "") end
+		if key == drawnTabs then return end
+		drawnTabs = key
+		closeRuns()
+		for _, c in ipairs(_q.GetChildren(tabs)) do if _q.IsA(c, "GuiObject") then c:Destroy() end end
+		local slim = width < 420
+		local function tab(name, words, count, on, order, fn, plain)
+			local w = math.ceil(#words * 6.1) + 22 + (count and 24 or 0)
+			local b = new("TextButton", { Name = name, Text = "", Size = UDim2.new(0, w, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = on and 0.86 or 0.96, LayoutOrder = order, ZIndex = 5 }, tabs)
+			round(b, 8)
+			feedback(b, b, { BackgroundTransparency = on and 0.86 or 0.96 }, { BackgroundTransparency = on and 0.86 or 0.9 }, { BackgroundTransparency = 0.84 })
+			mono(b, { Name = "Words", Text = words, FontFace = on and MONOB or MONO, TextColor3 = on and C.text or C.sub, Position = UDim2.fromOffset(11, 0), Size = UDim2.new(1, -14, 1, 0), ZIndex = 6 })
+			if count then
+				local z = mono(b, { Name = "Count", Text = tostring(count), FontFace = MONOB, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = plain and C.sub or count > 0 and HOT.hit or C.faint, BackgroundColor3 = not plain and count > 0 and HOT.hit or WHITE, BackgroundTransparency = not plain and count > 0 and 0.84 or 0.93,
+					AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(22, 18), ZIndex = 6 })
+				round(z, 6)
+			end
+			if on then paint(new("Frame", { Name = "Mark", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.new(1, -20, 0, 2), ZIndex = 6 }, b), "BackgroundColor3", "accent") end
+			b.MouseButton1Click:Connect(function() click(); fn() end)
+			tippable(b, { Text = name == "Earlier" and "Earlier runs" or "Run tab" })
+			return b
+		end
+		local function go(r) return function() closeRuns(); if o.OnRun then o.OnRun(r.key) end end end
+		local old
+		for i, r in ipairs(all) do
+			if i == 1 then tab("ThisRun", "This run", r.hits, r.key == view, 1, go(r))
+			elseif i == 2 then tab("LastRun", slim and "Last" or "Last run", r.hits, r.key == view, 2, go(r))
+			elseif r.key == view then old = r end
+		end
+		if #all > 2 then
+			tab("Earlier", old and not slim and old.when or slim and "Older" or "Earlier runs", old and old.hits or #all - 2, old ~= nil, 3, function() if runsPanel then closeRuns() else openRuns(all, view) end end, not old)
+		end
+	end
 	function api.Summary(rich) if sum.Text ~= rich then sum.Text = rich end end
 	function api.Board(x) rows = x; if wide then drawBoard() end end
 	function api.Prompt(x) if x ~= place then place = x; footer() end end
@@ -4105,7 +4281,8 @@ function Scrap.Terminal(o)
 		if help then help.f.BackgroundColor3 = look[1] end
 		tween(edge, 0.4, { Color = look[4], Transparency = look == THEMES.hub and 0.9 or 0.65 }, QUAD)
 		greet.TextColor3, sub.TextColor3, sum.TextColor3 = look[3], look[2], look[2]
-		for _, l in ipairs(lines) do l.TextColor3 = look[2] end
+		if runsPanel then runsPanel.BackgroundColor3 = look[1] end
+		for _, l in ipairs(lines) do if l.Name == "Line" then l.TextColor3 = look[2] end end
 	end
 	local rain
 	function api.Matrix()
@@ -6199,7 +6376,7 @@ local function picture(file, data)
     return ok2 and drawn or nil
 end
 local Win = Scrap.Window({
-    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.10.0", Tag = "BETA", Plain = true, Parent = pg,
+    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.13.0", Tag = "BETA", Plain = true, Parent = pg,
     Key = Enum.KeyCode.RightControl, Scale = zoomOf(), Touch = _G.ScrapForceTouch,
     Click = function() pcall(ps, sClick) end,
     Load = function()
@@ -10181,14 +10358,65 @@ do
         return groups, on, differ
     end
 
+    function S.cfgDiff(clean, own)
+        local out = {}
+        local function say(v) if v == true then return "On" elseif v == false then return "Off" elseif type(v) == "number" then return (("%.2f"):format(v):gsub("%.?0+$", "")) end return tostring(v) end
+        local function add(label, a, b)
+            if type(a) == "table" or type(b) == "table" or a == nil or a == b then return end
+            out[#out + 1] = { Scrap and Scrap.Say and Scrap.Say(label) or label, say(a), say(b), type(b) == "boolean" }
+        end
+        for k, v in pairs(clean) do
+            if k == "extras" and type(v) == "table" then
+                local mine = type(own.extras) == "table" and own.extras or {}
+                for n, x in pairs(v) do add(S.extraName and S.extraName[n] or tostring(n), mine[n], x) end
+            else add(tostring(k), own[k], v) end
+        end
+        table.sort(out, function(a, b) if a[4] ~= b[4] then return a[4] end return a[1] < b[1] end)
+        return out
+    end
+
     function S.cfgPublicText(t)
         t = tostring(t or ""):lower()
         return not (t:find("://", 1, true) or t:find("www.", 1, true) or t:find("discord", 1, true) or t:find("webhook", 1, true) or t:find("[%w_%.%+%-]+@[%w%-]+%.%a") or t:find("%.gg/"))
     end
+    S.libKinds = { { "Farming", "tractor" }, { "Safety", "shield" }, { "Distracting", "footprints" }, { "Team", "heart" }, { "Visuals", "eye" }, { "All-round", "sparkles" } }
+    function S.libKind(about)
+        local kind, rest = tostring(about or ""):match("^([%a%-]+): ?(.*)$")
+        for _, k in ipairs(S.libKinds) do if k[1] == kind then return k[1], rest, k[2] end end
+        return nil, tostring(about or ""), nil
+    end
+    function S.cut(t, n)
+        t = tostring(t or ""):sub(1, n)
+        for _ = 1, 4 do if utf8.len(t) then break end; t = t:sub(1, -2) end
+        return utf8.len(t) and t or ""
+    end
+    S.libMax = { text = 1000, tip = 140, tips = 6, line = 60 }
+    function S.libDetail(d)
+        local out, bad = { text = "", tips = {} }, false
+        local function fine(t) return S.cfgPublicText(t) and not S.rude(t) end
+        d = type(d) == "table" and d or {}
+        if type(d.about) == "string" then
+            local t = d.about:gsub("\r\n?", "\n"):gsub("[^%C\n]", " "):gsub("[<>]", ""):gsub("[ \t]+\n", "\n"):gsub("\n\n\n+", "\n\n"):gsub("^%s+", "")
+            t = S.cut(t, S.libMax.text):gsub("%s+$", "")
+            local lines = t:split("\n")
+            t = table.concat(lines, "\n", 1, math.min(#lines, 30))
+            local ok = S.cfgPublicText(t)
+            for _, l in ipairs(lines) do ok = ok and not S.rude(l) end
+            if ok then out.text = t else bad = true end
+        end
+        for i, x in ipairs(type(d.tips) == "table" and d.tips or {}) do
+            if #out.tips >= S.libMax.tips or i > 20 then break end
+            if type(x) == "string" then
+                local t = S.cut(x:gsub("%c", " "):gsub("[<>]", ""):gsub("^%s+", ""), S.libMax.tip):gsub("%s+$", "")
+                if t ~= "" then if fine(t) then table.insert(out.tips, t) else bad = true end end
+            end
+        end
+        return out, bad
+    end
     function S.cfgCloud(o)
         local KV, NS = "https://textdb.dev/api/data/", o.ns or "scraps-mediocre-hub-configs-v1"
         local L = { MAX = 300, BIG = 60000 }
-        local function plain(t, n) return (tostring(t or ""):gsub("[%c<>]", ""):sub(1, n)) end
+        local function plain(t, n) return S.cut(tostring(t or ""):gsub("[%c<>]", ""), n) end
         local function whole(v, top) v = tonumber(v); return v and v == v and math.floor(math.clamp(v, 0, top)) or 0 end
         local function call(method, key, body)
             if not o.send then return nil, "Your executor cannot reach the library." end
@@ -10257,12 +10485,14 @@ do
             end
             return nil, "Too many people are sharing right now. Try again in a minute."
         end
-        function L.publish(meta, config, known)
+        function L.publish(meta, config, known, detail)
             local id = tostring(o.guid()):gsub("%W", ""):lower():sub(1, 12)
             local it = L.safeItem({ id = id, name = meta.name, by = meta.by, about = meta.about, on = meta.on, at = o.now() })
             if not it then return nil, "Links, mail addresses and Discord names are not allowed." end
             if it.rude then return nil, "No swearing or insults, everybody can read it. Change the text and share it again." end
-            local body = o.encode({ v = 1, config = config })
+            local about, bad = S.libDetail(detail)
+            if bad then return nil, "The description or a tip has a link, a name or swearing in it. Change it and share it again." end
+            local body = o.encode({ v = 1, config = config, about = about.text, tips = about.tips })
             if #body > L.BIG then return nil, "This config is too big to share." end
             local ok, why = call("POST", "-c-" .. id, body)
             if not ok then return nil, why end
@@ -10277,7 +10507,16 @@ do
             if #text > L.BIG * 2 then return nil, "This config could not be read." end
             local d = table_(text)
             if not d or type(d.config) ~= "table" then return nil, "This config could not be read." end
-            return d.config
+            return d.config, nil, nil, { about = d.about, tips = d.tips }
+        end
+        function L.rewrite(id, detail)
+            local about, bad = S.libDetail(detail)
+            if bad then return nil, "Leave out links, names and swearing." end
+            local config, why = L.fetch(id)
+            if not config then return nil, why end
+            local ok, whyP = call("POST", "-c-" .. id, o.encode({ v = 1, config = config, about = about.text, tips = about.tips }))
+            if not ok then return nil, whyP end
+            return about
         end
         function L.remove(id, known)
             if not (o.owner and o.owner()) then return nil, "Only the owner of this hub can remove configs." end
@@ -10329,7 +10568,7 @@ do
         local send = typeof(request) == "function" and request or typeof(http_request) == "function" and http_request or nil
         local cloud = S.cfgCloud({ send = send, wait = task.wait, now = os.time, guid = function() return Http:GenerateGUID(false) end, owner = S.libraryOwner,
             encode = function(t) return Http:JSONEncode(t) end, decode = function(t) return Http:JSONDecode(t) end })
-        local function plain(t, n) return (tostring(t or ""):gsub("[%c<>]", ""):sub(1, n)) end
+        local function plain(t, n) return S.cut(tostring(t or ""):gsub("[%c<>]", ""), n) end
         local function ago(t)
             local s = math.max(os.time() - (tonumber(t) or os.time()), 0)
             if s < 3600 then return "just now" elseif s < 86400 then return math.floor(s / 3600) .. " h ago" end
@@ -10362,17 +10601,54 @@ do
             return p
         end
 
-        local wide = stack(Win:Wide(tool.tab), 1, 8)
-        local bar = Scrap.New("Frame", { Name = "LibBar", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 1 }, wide)
-        Scrap.List(bar, 6, true)
-        local findWrap = Scrap.New("Frame", { Size = UDim2.new(1, -278, 1, 0), BackgroundTransparency = 1, LayoutOrder = 1 }, bar)
+        local wide = stack(Win:Wide(tool.tab), 1, 10)
+        local high = Win.Touch and 42 or 38
+        local bar = flow(wide, 1)
+        bar.Name = "LibBar"
+        local findWrap = Scrap.New("Frame", { Size = UDim2.new(1, -278, 0, high), BackgroundTransparency = 1, LayoutOrder = 1 }, bar)
         local find = Scrap.Input({ Parent = findWrap, Name = "LibFind", Icon = "search", Placeholder = "Search configs" })
         local function button(parent, t, ic, order, style, size) return Scrap.Button({ Parent = parent, Name = "Lib" .. (t ~= "" and t:gsub("%W", "") or ic), Text = t, Icon = ic, Order = order, Style = style, Size = size }) end
-        local refresh, _, _, refreshIcon = button(bar, "", "refresh-cw", 2, nil, UDim2.new(0, 40, 1, 0))
-        local paste = button(bar, "Code", "clipboard", 3, nil, UDim2.new(0, 92, 1, 0))
-        local share = button(bar, "Share mine", "sparkles", 4, "accent", UDim2.new(0, 128, 1, 0))
-        local note = Scrap.Note(wide, "", 2)
-        local cards = stack(wide, 3, 8)
+        local refresh, _, _, refreshIcon = button(bar, "", "refresh-cw", 2, nil, UDim2.fromOffset(40, high))
+        local paste = button(bar, "Code", "clipboard", 3, nil, UDim2.fromOffset(92, high))
+        local share, shareWrap = button(bar, "Share mine", "sparkles", 4, "accent", UDim2.fromOffset(128, high))
+        local view = { sort = "Most downloaded", kind = "Every kind" }
+        local shelf = stack(wide, 3, 10)
+        shelf.Name = "Shelf"
+        local draw
+        local function choice(order, name, words)
+            local row, all = flow(shelf, order), {}
+            for i, w in ipairs(words) do
+                local _, api = Scrap.Chip(row, w, view[name] == w, i, function()
+                    view[name] = w
+                    for x, a in pairs(all) do a.SetState(x == w) end
+                    draw()
+                end)
+                all[w] = api
+            end
+            return row
+        end
+        choice(1, "sort", { "Most downloaded", "Newest", "A to Z", "Shared by me" })
+        do
+            local words = { "Every kind" }
+            for _, k in ipairs(S.libKinds) do words[#words + 1] = k[1] end
+            choice(2, "kind", words)
+        end
+        local note = Scrap.Note(shelf, "", 3)
+        local cards = Scrap.New("Frame", { Name = "Cards", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 4 }, shelf)
+        local grid = Instance.new("UIGridLayout", cards)
+        grid.SortOrder, grid.CellPadding = Enum.SortOrder.LayoutOrder, UDim2.fromOffset(8, 8)
+        local function columns()
+            local w = wide.AbsoluteSize.X / (Win.Scale or 1)
+            local two = w >= 560
+            local slim = w > 0 and w < 460
+            findWrap.Size = slim and UDim2.new(1, 0, 0, high) or UDim2.new(1, -278, 0, high)
+            shareWrap.Size = slim and UDim2.new(1, -144, 0, high) or UDim2.fromOffset(128, high)
+            grid.CellSize = two and UDim2.new(0.5, -4, 0, 126) or UDim2.new(1, 0, 0, 126)
+        end
+        columns()
+        wide:GetPropertyChangedSignal("AbsoluteSize"):Connect(columns)
+        local book = stack(wide, 4, 12)
+        book.Name, book.Visible = "Book", false
         local items, openCard, busy, sharing, loadedAt, counts, offline = {}, nil, false, false, -999, {}, nil
         local take
 
@@ -10392,67 +10668,141 @@ do
             counted[id] = true
             cloud.got(id, items)
         end
-        local function preview(parent, clean, dropped, name, color, id)
+        local function panel(parent, order, title, ic, color)
+            local f = stack(parent, order, 8)
+            f.Name, f.BackgroundTransparency, f.BackgroundColor3 = "Panel", 0.955, Color3.new(1, 1, 1)
+            Scrap.Round(f, 14)
+            Scrap.Outline(f, nil, 1, 0.94)
+            local p = Instance.new("UIPadding", f)
+            p.PaddingLeft, p.PaddingRight, p.PaddingTop, p.PaddingBottom = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 12), UDim.new(0, 14)
+            local h = Scrap.New("Frame", { Name = "PanelHead", Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = 0 }, f)
+            Scrap.Icon(h, ic, 15, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), ImageColor3 = color, ZIndex = 4 })
+            text(h, { Text = title, Position = UDim2.fromOffset(23, 0), Size = UDim2.new(1, -23, 1, 0), FontFace = Scrap.FontBold, TextSize = 14 })
+            return f
+        end
+        local function lines(parent, t, order, props)
+            local l = text(parent, { Text = t, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LineHeight = 1.18, LayoutOrder = order })
+            for k, v in pairs(props or {}) do l[k] = v end
+            return l
+        end
+        local function body(parent, clean, dropped, name, color, id, detail, only)
             local own = shape()
             local groups, on, differ = S.cfgSummary(clean, own)
-            local top = flow(parent, 1)
-            pill(top, on .. " switched on", 1, color)
-            pill(top, differ == 0 and "same as yours" or differ .. " different from yours", 2)
-            if dropped > 0 then pill(top, dropped .. " unknown, left out", 3, C.danger) end
+            local row
+            if not only then
+                row = Scrap.New("Frame", { Name = "Actions", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 2 }, parent)
+                Scrap.List(row, 6, true)
+                local save = button(row, "Download", "save", 1, "accent", UDim2.new(0, 124, 1, 0))
+                local try = button(row, "Download and use", "zap", 2, nil, UDim2.new(0, 172, 1, 0))
+                local function get()
+                    local ok, saved = pcall(keep, name, clean)
+                    if not ok then ui.Notify("Could not save it.", true); return nil end
+                    if id then task.spawn(gotOne, id) end
+                    return saved
+                end
+                save.MouseButton1Click:Connect(function() local n = get(); if n then ui.Notify("Saved as \"" .. n .. "\". You find it under Settings.") end end)
+                try.MouseButton1Click:Connect(function() local n = get(); if n then tool.load(clean) end end)
+            end
+            local about = panel(parent, 3, "Description", "info", color)
+            about.Name = "Description"
+            lines(about, detail.text ~= "" and detail.text or "The author didn't write a description.", 1, detail.text == "" and { TextColor3 = C.faint } or nil)
+            if #detail.tips > 0 then
+                local tips = panel(parent, 4, "Tips from the author", "sparkle", color)
+                tips.Name = "Tips"
+                for i, t in ipairs(detail.tips) do
+                    local r = Scrap.New("Frame", { Name = "Tip", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = i }, tips)
+                    Scrap.List(r, 0, true).VerticalAlignment = Enum.VerticalAlignment.Top
+                    local left = Scrap.New("Frame", { Size = UDim2.fromOffset(23, 18), BackgroundTransparency = 1, LayoutOrder = 0 }, r)
+                    local dot = Scrap.New("Frame", { Size = UDim2.fromOffset(6, 6), Position = UDim2.fromOffset(4, 6), BackgroundColor3 = color, ZIndex = 4 }, left)
+                    Scrap.Round(dot, 3)
+                    lines(r, t, 1, { Size = UDim2.new(1, -23, 0, 0) })
+                end
+            end
+            if not only then
+                local diff = S.cfgDiff(clean, own)
+                local ch = panel(parent, 5, "What changes for you", "repeat", color)
+                ch.Name = "Changes"
+                if #diff == 0 then lines(ch, differ == 0 and "Nothing. These are the settings you have on right now." or "Only lists and key settings are different.", 1, { TextColor3 = C.sub }) end
+                local box, shownAll = stack(ch, 2, 4), false
+                local function list_()
+                    for _, c in ipairs(_q.GetChildren(box)) do if _q.IsA(c, "GuiObject") then c:Destroy() end end
+                    for i, d in ipairs(diff) do
+                        if i > 8 and not shownAll then break end
+                        local r = Scrap.New("Frame", { Name = "Change", Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = i }, box)
+                        text(r, { Text = plain(d[1], 60), Size = UDim2.new(1, -176, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd })
+                        text(r, { Text = plain(d[2], 16), Position = UDim2.new(1, -170, 0, 0), Size = UDim2.new(0, 70, 1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = C.faint, TextTruncate = Enum.TextTruncate.AtEnd })
+                        Scrap.Icon(r, "chevron-right", 13, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -86, 0.5, 0), ZIndex = 4 })
+                        text(r, { Text = plain(d[3], 16), Position = UDim2.new(1, -72, 0, 0), Size = UDim2.new(0, 72, 1, 0), TextColor3 = d[3] == "Off" and C.sub or color, FontFace = Scrap.FontBold, TextTruncate = Enum.TextTruncate.AtEnd })
+                    end
+                end
+                list_()
+                if #diff > 8 then
+                    local more, wrap, label = button(ch, "Show all changes", "chevron-down", 3, nil, UDim2.new(0, 178, 0, 34))
+                    wrap.LayoutOrder = 3
+                    label.Text = "Show all " .. #diff .. " changes"
+                    more.MouseButton1Click:Connect(function() shownAll = not shownAll; label.Text = shownAll and "Show fewer" or "Show all " .. #diff .. " changes"; list_() end)
+                end
+            end
+            local what = panel(parent, 6, on .. (on == 1 and " switch is on" or " switches are on"), "toggle-right", color)
+            what.Name = "Switches"
+            if dropped > 0 then lines(what, dropped == 1 and "1 setting is unknown to this version and was left out." or dropped .. " settings are unknown to this version and were left out.", 1, { TextColor3 = C.faint, TextSize = 12 }) end
             for i, g in ipairs(groups) do
-                local s = stack(parent, i + 1, 5)
+                local s = stack(what, i + 1, 5)
                 local h = Scrap.New("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, LayoutOrder = 1 }, s)
-                Scrap.Icon(h, g.icon, 14, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), ImageColor3 = color, ZIndex = 4 })
-                text(h, { Text = g.name, Position = UDim2.fromOffset(21, 0), Size = UDim2.new(1, -21, 1, 0), FontFace = Scrap.FontBold, TextSize = 12 })
+                Scrap.Icon(h, g.icon, 14, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), ZIndex = 4 })
+                text(h, { Text = g.name, Position = UDim2.fromOffset(21, 0), Size = UDim2.new(1, -21, 1, 0), TextSize = 12, TextColor3 = C.sub })
                 local f = flow(s, 2)
                 for j, label in ipairs(g.list) do
                     if j > 14 then pill(f, "+" .. (#g.list - 14) .. " more", j, color); break end
                     pill(f, plain(Scrap.Say(label), 40), j)
                 end
             end
-            local row = Scrap.New("Frame", { Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, LayoutOrder = 90 }, parent)
-            Scrap.List(row, 6, true)
-            local take = button(row, "Download", "save", 1, "accent", UDim2.new(0, 124, 1, 0))
-            local try = button(row, "Download and use", "zap", 2, nil, UDim2.new(0, 172, 1, 0))
-            local function get()
-                local ok, saved = pcall(keep, name, clean)
-                if not ok then ui.Notify("Could not save it.", true); return nil end
-                if id then task.spawn(gotOne, id) end
-                return saved
-            end
-            take.MouseButton1Click:Connect(function() local n = get(); if n then ui.Notify("Saved as \"" .. n .. "\". You find it under Settings.") end end)
-            try.MouseButton1Click:Connect(function() local n = get(); if n then tool.load(clean) end end)
             return row
         end
-        local function card(it, i)
+        local function badge(parent, it, color, size)
+            local b = Scrap.New("Frame", { Name = "Badge", Size = UDim2.fromOffset(size, size), BackgroundColor3 = color, BackgroundTransparency = 0.82, ZIndex = 3 }, parent)
+            Scrap.Round(b, math.floor(size * 0.28))
+            local _, _, ic = S.libKind(it.about)
+            if ic then Scrap.Icon(b, ic, math.floor(size * 0.48), { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageColor3 = color, ZIndex = 4 })
+            else text(b, { Text = it.name:sub(1, 1):upper(), Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextSize = math.floor(size * 0.45), FontFace = Scrap.FontBlack, TextColor3 = color }) end
+            return b
+        end
+        local function downloads(n) return n == 1 and "1 download" or n .. " downloads" end
+        local function shut()
+            openCard = nil
+            book.Visible, shelf.Visible = false, true
+            for _, c in ipairs(_q.GetChildren(book)) do if _q.IsA(c, "GuiObject") then c:Destroy() end end
+        end
+        local edit
+        local function open(it, draft)
+            shut()
+            local me = {}
+            openCard = me
             local color = hue(it.id)
-            local f = stack(cards, i, 0)
-            f.Name, f.BackgroundTransparency, f.BackgroundColor3 = "LibCard", 0.945, Color3.new(1, 1, 1)
-            Scrap.Round(f, 14)
-            local line = Scrap.Outline(f, nil, 1, 0.93)
-            local head = Scrap.New("Frame", { Name = "Head", Size = UDim2.new(1, 0, 0, 66), BackgroundTransparency = 1, LayoutOrder = 1 }, f)
-            local badge = Scrap.New("Frame", { Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = color, BackgroundTransparency = 0.82, ZIndex = 3 }, head)
-            Scrap.Round(badge, 12)
-            text(badge, { Text = it.name:sub(1, 1):upper(), Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextSize = 19, FontFace = Scrap.FontBlack, TextColor3 = color })
-            text(head, { Text = it.name, Position = UDim2.fromOffset(66, 13), Size = UDim2.new(1, it.rude and -300 or -170, 0, 20), TextSize = 15, FontFace = Scrap.FontBold, TextTruncate = Enum.TextTruncate.AtEnd })
-            text(head, { Text = "by " .. it.by .. "  ·  " .. ago(it.at) .. (it.about ~= "" and "  ·  " .. it.about or ""), Position = UDim2.fromOffset(66, 34), Size = UDim2.new(1, -170, 0, 18),
-                TextSize = 12, TextColor3 = C.sub, TextTruncate = Enum.TextTruncate.AtEnd })
-            text(head, { Text = tostring(it.on), Position = UDim2.new(1, -96, 0, 13), Size = UDim2.fromOffset(56, 20), TextXAlignment = Enum.TextXAlignment.Right, FontFace = Scrap.FontBold, TextSize = 15 })
-            text(head, { Text = it.got == 1 and "1 download" or it.got .. " downloads", Position = UDim2.new(1, -140, 0, 34), Size = UDim2.fromOffset(100, 18), TextXAlignment = Enum.TextXAlignment.Right, TextSize = 11, TextColor3 = C.sub })
-            if it.rude then
-                local tag = pill(head, "Hidden: swearing", 1, C.danger)
-                tag.AnchorPoint, tag.Position = Vector2.new(1, 0), UDim2.new(1, -108, 0, 12)
-            end
-            local arrow = Scrap.Icon(head, "chevron-down", 16, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -20, 0.5, 0), ZIndex = 4 })
-            local more = stack(f, 2, 10)
-            more.Name, more.Visible = "Preview", false
-            local pad = Instance.new("UIPadding", more)
-            pad.PaddingLeft, pad.PaddingRight, pad.PaddingBottom, pad.PaddingTop = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 2)
-            local hit = Scrap.New("TextButton", { Name = "Open", Text = "", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 6 }, head)
-            local me = { frame = f, it = it }
-            local loaded, loading = false, false
-            local function removeButton(row, order)
-                local del = button(row, "Remove", "trash-2", order, "danger", UDim2.new(0, 104, 1, 0))
+            local kind, line = S.libKind(it.about)
+            local nav = Scrap.New("Frame", { Name = "Nav", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 0 }, book)
+            Scrap.List(nav, 6, true)
+            local back = button(nav, draft and "Back to writing" or "All configs", "layout-grid", 1, nil, UDim2.new(0, draft and 156 or 128, 1, 0))
+            back.MouseButton1Click:Connect(function() shut(); draw() end)
+            local top = Scrap.New("Frame", { Name = "Hero", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = color, BackgroundTransparency = 0.9, LayoutOrder = 1 }, book)
+            Scrap.Round(top, 16)
+            Scrap.Outline(top, color, 1, 0.75)
+            local p = Instance.new("UIPadding", top)
+            p.PaddingLeft, p.PaddingRight, p.PaddingTop, p.PaddingBottom = UDim.new(0, 16), UDim.new(0, 16), UDim.new(0, 16), UDim.new(0, 16)
+            Scrap.List(top, 16, true).VerticalAlignment = Enum.VerticalAlignment.Top
+            badge(top, it, color, 56)
+            local side = stack(top, 1, 5)
+            side.Size = UDim2.new(1, -72, 0, 0)
+            lines(side, it.name, 1, { TextSize = 21, FontFace = Scrap.FontBlack, LineHeight = 1 })
+            text(side, { Text = "by " .. it.by .. (draft and "" or ", shared " .. ago(it.at)), Size = UDim2.new(1, 0, 0, 16), TextColor3 = C.sub, LayoutOrder = 2 })
+            if line ~= "" then lines(side, line, 3, { TextSize = 14 }) end
+            local facts = flow(side, 4)
+            if kind then pill(facts, kind, 1, color) end
+            if draft then pill(facts, "Preview, not shared yet", 2) else pill(facts, downloads(it.got or 0), 2) end
+            if it.rude then pill(facts, "Hidden: swearing", 3, C.danger) end
+            if not draft and mineKeys[it.id] then pill(facts, "Shared by you", 4) end
+            if not draft and S.libraryOwner() then
+                local del = button(nav, "Remove", "trash-2", 3, "danger", UDim2.new(0, 104, 1, 0))
                 del.MouseButton1Click:Connect(function()
                     Win:Dialog({ Title = "Remove it from the library?", Icon = "trash-2", Danger = true, Text = "\"" .. it.name .. "\" by " .. it.by .. " will be gone for everybody, and it can't be brought back. Copies people already downloaded stay with them.",
                         Buttons = { { "Cancel" }, { "Remove", "danger", function()
@@ -10464,60 +10814,71 @@ do
                         end } } })
                 end)
             end
-            function me.show(on)
-                Scrap.Tween(arrow, 0.2, { Rotation = on and 180 or 0 })
-                Scrap.Tween(f, 0.2, { BackgroundTransparency = on and 0.915 or 0.945 })
-                line.Transparency = on and 0.8 or 0.93
-                Scrap.Reveal(more, on)
-            end
-            hit.MouseButton1Click:Connect(function()
-                pcall(ps, sClick)
-                if openCard == me then openCard = nil; me.show(false); return end
-                if openCard then openCard.show(false) end
-                openCard = me
-                if not loaded and not loading then
-                    loading = true
-                    local wait_ = Scrap.Note(more, "Loading the preview...", 1)
-                    task.spawn(function()
-                        local config, why = cloud.fetch(it.id)
-                        loading = false
-                        if not more.Parent then return end
-                        wait_:Destroy()
-                        if not config then
-                            local n = Scrap.Note(more, why or "This config could not be read.", 1)
-                            if S.libraryOwner() then removeButton(Scrap.New("Frame", { Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, LayoutOrder = 2 }, more), 1) loaded = true return end
-                            task.delay(4, function() n:Destroy() end)
-                            return
-                        end
-                        loaded = true
-                        local clean, _, dropped = S.cfgClean(config, shape())
-                        local row = preview(more, clean, dropped, it.name, color, it.id)
-                        if S.libraryOwner() then removeButton(row, 3) end
-                    end)
+            shelf.Visible, book.Visible = false, true
+            if draft then body(book, draft.config, 0, it.name, color, nil, draft.detail, true); return end
+            local wait_ = Scrap.Note(book, "Loading...", 2)
+            task.spawn(function()
+                local config, why, _, extra = cloud.fetch(it.id)
+                if openCard ~= me or not wait_.Parent then return end
+                if not config then wait_.Text = why or "This config could not be read."; return end
+                wait_:Destroy()
+                local clean, _, dropped = S.cfgClean(config, shape())
+                local detail, left = S.libDetail(extra)
+                body(book, clean, dropped, it.name, color, it.id, detail)
+                if left then Scrap.Note(book, "A text with a link, a name or swearing in it was left out.", 7) end
+                if mineKeys[it.id] then
+                    local b = button(nav, "Edit the text", "pencil", 2, nil, UDim2.new(0, 134, 1, 0))
+                    b.MouseButton1Click:Connect(function() if openCard == me then edit(it, detail) end end)
                 end
-                me.show(true)
             end)
         end
-        local function draw()
+        local function card(it, i)
+            local color = hue(it.id)
+            local kind, line = S.libKind(it.about)
+            local f = Scrap.New("Frame", { Name = "LibCard", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.945, LayoutOrder = i, ClipsDescendants = true }, cards)
+            Scrap.Round(f, 14)
+            local rim = Scrap.Outline(f, nil, 1, 0.93)
+            badge(f, it, color, 42).Position = UDim2.fromOffset(12, 12)
+            text(f, { Text = it.name, Position = UDim2.fromOffset(66, 13), Size = UDim2.new(1, -78, 0, 20), TextSize = 15, FontFace = Scrap.FontBold, TextTruncate = Enum.TextTruncate.AtEnd })
+            text(f, { Text = "by " .. it.by .. ", " .. ago(it.at), Position = UDim2.fromOffset(66, 34), Size = UDim2.new(1, -78, 0, 18), TextSize = 12, TextColor3 = C.sub, TextTruncate = Enum.TextTruncate.AtEnd })
+            text(f, { Text = line ~= "" and line or it.on .. " switches on", Position = UDim2.fromOffset(12, 62), Size = UDim2.new(1, -24, 0, 18), TextSize = 13, TextColor3 = line ~= "" and C.text or C.faint, TextTruncate = Enum.TextTruncate.AtEnd })
+            local foot = flow(f, 1)
+            foot.Position, foot.Size = UDim2.fromOffset(12, 92), UDim2.new(1, -24, 0, 0)
+            if it.rude then pill(foot, "Hidden: swearing", 1, C.danger) end
+            if kind then pill(foot, kind, 2, color) end
+            pill(foot, downloads(it.got), 3)
+            if mineKeys[it.id] then pill(foot, "Yours", 4) end
+            local hit = Scrap.New("TextButton", { Name = "Open", Text = "", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 6 }, f)
+            local function glow(on) Scrap.Tween(f, 0.15, { BackgroundTransparency = on and 0.9 or 0.945 }); Scrap.Tween(rim, 0.15, { Transparency = on and 0.75 or 0.93 }) end
+            hit.MouseEnter:Connect(function() glow(true) end)
+            hit.MouseLeave:Connect(function() glow(false) end)
+            hit.MouseButton1Click:Connect(function() pcall(ps, sClick); open(it) end)
+        end
+        function draw()
             for _, c in ipairs(_q.GetChildren(cards)) do if _q.IsA(c, "GuiObject") then c:Destroy() end end
-            openCard = nil
-            local want, n = find.Text:lower(), 0
+            local want, n, list = find.Text:lower(), 0, {}
             for _, it in ipairs(items) do
                 if it.rude and not S.libraryOwner() then continue end
-                if want == "" or (it.name .. " " .. it.by .. " " .. it.about):lower():find(want, 1, true) then
-                    n += 1
-                    if n > 60 then break end
-                    card(it, n)
-                end
+                if view.sort == "Shared by me" and not mineKeys[it.id] then continue end
+                if view.kind ~= "Every kind" and S.libKind(it.about) ~= view.kind then continue end
+                if want == "" or (it.name .. " " .. it.by .. " " .. it.about):lower():find(want, 1, true) then list[#list + 1] = it end
             end
-            note.Visible = n == 0 or offline ~= nil
+            table.sort(list, function(a, b)
+                if view.sort == "A to Z" and a.name:lower() ~= b.name:lower() then return a.name:lower() < b.name:lower() end
+                if view.sort == "Most downloaded" and a.got ~= b.got then return a.got > b.got end
+                if a.at ~= b.at then return a.at > b.at end
+                return a.id < b.id
+            end)
+            for i, it in ipairs(list) do if i > 60 then break end; n += 1; card(it, i) end
             if offline then note.Text = offline .. (#items > 0 and " This is the list from last time." or " Share codes still work: \"Share mine\" makes one, \"Code\" reads one.")
-            elseif n == 0 then note.Text = (#items == 0 or want == "") and "Nothing here yet. Be the first to share." or "Nothing found for that." end
+            elseif #items == 0 then note.Text = "Nothing here yet. Be the first to share."
+            elseif n == 0 then note.Text = view.sort == "Shared by me" and not next(mineKeys) and "You haven't shared a config yet." or "Nothing found for that. Try another word or kind."
+            else note.Text = #list == 1 and "1 config" or #list .. " configs" .. (#list > n and ", the first " .. n .. " are shown" or "") end
         end
+        local function closeBook() if openCard then shut() end end
         function take(list)
             table.clear(items)
             for _, x in ipairs(list) do x.got = counts[x.id] or 0; items[#items + 1] = x end
-            table.sort(items, function(a, b) if a.got ~= b.got then return a.got > b.got end return a.at > b.at end)
             pcall(function() writefile(CACHE, Http:JSONEncode({ items = items, got = counts })) end)
             draw()
         end
@@ -10537,7 +10898,11 @@ do
                 draw(); return
             end
             offline = nil
-            if quiet and openCard then return end
+            if openCard then
+                table.clear(items)
+                for _, x in ipairs(list) do x.got = counts[x.id] or 0; items[#items + 1] = x end
+                return
+            end
             take(list)
             if not sharing and next(mineKeys) then
                 sharing = true
@@ -10553,63 +10918,204 @@ do
         refresh.MouseButton1Click:Connect(function() task.spawn(load) end)
         find:GetPropertyChangedSignal("Text"):Connect(draw)
 
-        local form = stack(wide, 1.5, 6)
+        refresh.MouseButton1Click:Connect(function() closeBook(); task.spawn(load) end)
+        find:GetPropertyChangedSignal("Text"):Connect(function() closeBook(); draw() end)
+
+        local MAX = S.libMax
+        local function caption(parent, t, order)
+            local r = Scrap.New("Frame", { Name = "Caption", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, LayoutOrder = order }, parent)
+            text(r, { Text = t, Size = UDim2.new(1, -90, 1, 0), FontFace = Scrap.FontBold, TextSize = 12 })
+            return text(r, { Name = "Left", Text = "", Position = UDim2.new(1, -90, 0, 0), Size = UDim2.new(0, 90, 1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextSize = 11, TextColor3 = C.faint })
+        end
+        local function counted_(box, label, max)
+            local function show()
+                local n = #box.Text
+                label.Text = n == 0 and "" or n .. " / " .. max
+                label.TextColor3 = n > max and C.danger or C.faint
+            end
+            box:GetPropertyChangedSignal("Text"):Connect(show)
+            show()
+        end
+        local function writer(parent, order)
+            local me, wraps = { tips = {} }, {}
+            counted_((function()
+                local label = caption(parent, "Description", order)
+                local f, box = Scrap.Field(parent, { Text = "", PlaceholderText = "What is it for? Which Toon and which floors? What should people know before they use it?", TextXAlignment = Enum.TextXAlignment.Left,
+                    TextYAlignment = Enum.TextYAlignment.Top, MultiLine = true, TextWrapped = true })
+                f.Name, f.LayoutOrder, f.Size = "ShareText", order + 1, UDim2.new(1, 0, 0, 110)
+                box.Position, box.Size = UDim2.fromOffset(12, 10), UDim2.new(1, -24, 1, -20)
+                box:GetPropertyChangedSignal("TextBounds"):Connect(function() f.Size = UDim2.new(1, 0, 0, math.clamp(math.ceil(box.TextBounds.Y / (Win.Scale or 1)) + 24, 110, 320)) end)
+                me.text, me.label = box, label
+                return box
+            end)(), me.label, MAX.text)
+            caption(parent, "Tips", order + 2)
+            local rows = stack(parent, order + 3, 6)
+            local add, addWrap
+            local function room() addWrap.Visible = #me.tips < MAX.tips end
+            function me.addTip(t)
+                if #me.tips >= MAX.tips then return end
+                local i = #me.tips + 1
+                local box, wrap = Scrap.Input({ Parent = rows, Name = "ShareTip" .. i, Order = i, Icon = "sparkle", Placeholder = i == 1 and "For example: turn off Auto Buy if you save for something" or "Another tip" })
+                box.Text = t or ""
+                me.tips[i], wraps[i] = box, wrap
+                room()
+                return wrap
+            end
+            add, addWrap = button(parent, "Add a tip", "plus", order + 4, nil, UDim2.new(0, 118, 0, 34))
+            add.MouseButton1Click:Connect(function() me.addTip() end)
+            function me.read()
+                local tips = {}
+                for _, b in ipairs(me.tips) do if b.Text:find("%S") then tips[#tips + 1] = b.Text end end
+                return { about = me.text.Text, tips = tips }
+            end
+            function me.fill(d)
+                me.text.Text = d and d.text or ""
+                for _, w in ipairs(wraps) do w:Destroy() end
+                table.clear(wraps)
+                table.clear(me.tips)
+                for _, t in ipairs(d and d.tips or {}) do me.addTip(t) end
+                if #me.tips == 0 then me.addTip() end
+                room()
+            end
+            function me.problem()
+                if #me.text.Text > MAX.text then return "The description is too long: " .. #me.text.Text .. " of " .. MAX.text .. " characters." end
+                for i, b in ipairs(me.tips) do if #b.Text > MAX.tip then return "Tip " .. i .. " is too long: " .. #b.Text .. " of " .. MAX.tip .. " characters." end end
+                local d = me.read()
+                local all = d.about .. "\n" .. table.concat(d.tips, "\n")
+                if not S.cfgPublicText(all) then return "Leave out links, mail addresses and Discord names." end
+                if all:lower():find(plr.Name:lower(), 1, true) then return "Your account name is in there and everybody could read it. Take it out first." end
+                local _, bad = S.libDetail(d)
+                if bad then return "No swearing or insults, everybody can read it. Change the text and share it again." end
+                return nil
+            end
+            me.fill()
+            return me
+        end
+
+        local form = stack(wide, 1.5, 7)
         form.Name, form.Visible = "ShareForm", false
-        local nameBox = Scrap.Input({ Parent = form, Name = "ShareName", Order = 1, Icon = "tag", Placeholder = "Name of your config" })
-        local aboutBox = Scrap.Input({ Parent = form, Name = "ShareAbout", Order = 2, Icon = "info", Placeholder = "One line about it (optional)" })
-        local byBox = Scrap.Input({ Parent = form, Name = "ShareBy", Order = 3, Icon = "user-round", Placeholder = "Name to show (empty = Anonymous)" })
-        Scrap.Note(form, "Shares the settings you have on right now. Your webhook links, player names and account are never part of it.", 4)
-        local fr = Scrap.New("Frame", { Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, LayoutOrder = 5 }, form)
-        Scrap.List(fr, 6, true)
-        local up = button(fr, "Upload for everyone", "sparkles", 1, "accent", UDim2.new(0, 186, 1, 0))
-        local code = button(fr, "Copy as code", "copy", 2, nil, UDim2.new(0, 144, 1, 0))
-        share.MouseButton1Click:Connect(function() Scrap.Reveal(form, not form.Visible) end)
+        do
+            form.BackgroundColor3, form.BackgroundTransparency = Color3.new(1, 1, 1), 0.96
+            Scrap.Round(form, 14)
+            local p = Instance.new("UIPadding", form)
+            p.PaddingLeft, p.PaddingRight, p.PaddingTop, p.PaddingBottom = UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 14), UDim.new(0, 14)
+        end
+        local nameLeft = caption(form, "Name", 1)
+        local nameBox = Scrap.Input({ Parent = form, Name = "ShareName", Order = 2, Icon = "tag", Placeholder = "Name of your config" })
+        local lineLeft = caption(form, "In one line", 3)
+        local aboutBox = Scrap.Input({ Parent = form, Name = "ShareAbout", Order = 4, Icon = "info", Placeholder = "This stands on the card in the list" })
+        counted_(nameBox, nameLeft, 24)
+        counted_(aboutBox, lineLeft, MAX.line)
+        caption(form, "Kind", 5)
+        local kindRow, kindApi, kindNow = flow(form, 6), {}, nil
+        for i, k in ipairs(S.libKinds) do
+            local _, api = Scrap.Chip(kindRow, k[1], false, i, function(on)
+                kindNow = on and k[1] or nil
+                for w, a in pairs(kindApi) do if w ~= k[1] then a.SetState(false) end end
+            end)
+            kindApi[k[1]] = api
+        end
+        local words = writer(form, 7)
+        local byLeft = caption(form, "Your name on it", 12)
+        local byBox = Scrap.Input({ Parent = form, Name = "ShareBy", Order = 13, Icon = "user-round", Placeholder = "Empty = Anonymous" })
+        counted_(byBox, byLeft, 20)
+        Scrap.Note(form, "Shares the settings you have on right now. Your webhook links, player names and account are never part of it.", 14)
+        local fr = flow(form, 15)
+        local up = button(fr, "Upload for everyone", "sparkles", 1, "accent", UDim2.fromOffset(186, 38))
+        local look = button(fr, "Preview", "eye", 2, nil, UDim2.fromOffset(108, 38))
+        local code = button(fr, "Copy as code", "copy", 3, nil, UDim2.fromOffset(144, 38))
+        share.MouseButton1Click:Connect(function() if openCard then shut(); Scrap.Reveal(form, true) else Scrap.Reveal(form, not form.Visible) end end)
         local function mine() local own = shape(); return (S.cfgClean(own, own)) end
         local function rudeText()
             if not (S.rude(nameBox.Text) or S.rude(byBox.Text) or S.rude(aboutBox.Text)) then return false end
             ui.Notify("No swearing or insults, everybody can read it. Change the text and share it again.", true)
             return true
         end
+        local function lineNow() return (kindNow and kindNow .. ": " or "") .. plain(aboutBox.Text, MAX.line) end
+        local function cleanName() return (plain(nameBox.Text, 24):gsub("^%s+", ""):gsub("%s+$", "")) end
+        local function wrong()
+            if not S.cfgPublicText(nameBox.Text .. " " .. byBox.Text .. " " .. aboutBox.Text) then ui.Notify("Leave out links, mail addresses and Discord names.", true); return true end
+            if rudeText() then return true end
+            if (nameBox.Text .. " " .. byBox.Text .. " " .. aboutBox.Text):lower():find(plr.Name:lower(), 1, true) then ui.Notify("Your account name is in there and everybody could read it. Take it out first.", true); return true end
+            if #aboutBox.Text > MAX.line then ui.Notify("The one line is too long: " .. #aboutBox.Text .. " of " .. MAX.line .. " characters.", true); return true end
+            local why = words.problem()
+            if why then ui.Notify(why, true); return true end
+            return false
+        end
+        local again = false
+        look.MouseButton1Click:Connect(function()
+            if wrong() then return end
+            local name, by = cleanName(), plain(byBox.Text, 20)
+            again = true
+            form.Visible = false
+            open({ id = "preview", name = name ~= "" and name or "Unnamed", by = by ~= "" and by or "Anonymous", about = lineNow(), at = os.time() }, { config = mine(), detail = (S.libDetail(words.read())) })
+        end)
+        book:GetPropertyChangedSignal("Visible"):Connect(function() if again and not book.Visible and not openCard then again = false; Scrap.Reveal(form, true) end end)
         code.MouseButton1Click:Connect(function()
-            if rudeText() then return end
-            local ok = pcall(function() (setclipboard or toclipboard)("SCRAP1." .. S.b64(Http:JSONEncode({ name = plain(nameBox.Text, 24), config = mine() }))) end)
+            if wrong() then return end
+            local d = words.read()
+            local ok = pcall(function() (setclipboard or toclipboard)("SCRAP1." .. S.b64(Http:JSONEncode({ name = plain(nameBox.Text, 24), config = mine(), about = d.about, tips = d.tips }))) end)
             ui.Notify(ok and "Code copied. Others paste it with \"Code\"." or "Your executor cannot copy text.", not ok)
         end)
         up.MouseButton1Click:Connect(function()
-            local name = plain(nameBox.Text, 24):gsub("^%s+", ""):gsub("%s+$", "")
+            local name = cleanName()
             if #name < 2 then ui.Notify("Give it a name first.", true); return end
             if sharing then ui.Notify("One moment, the last change is still going out.", true); return end
-            if not S.cfgPublicText(name .. " " .. byBox.Text .. " " .. aboutBox.Text) then ui.Notify("Leave out links, mail addresses and Discord names.", true); return end
-            if rudeText() then return end
-            if (name .. " " .. byBox.Text .. " " .. aboutBox.Text):lower():find(plr.Name:lower(), 1, true) then ui.Notify("Your account name is in there and everybody could read it. Take it out first.", true); return end
+            if wrong() then return end
             local count, newest = 0, 0
             for _, m in pairs(mineKeys) do count += 1; newest = math.max(newest, type(m) == "table" and tonumber(m.at) or 0) end
             if count >= 10 then ui.Notify("You already share 10, more is not possible.", true); return end
             if os.time() - newest < 60 then ui.Notify("You just shared one. Wait a minute.", true); return end
-            local clean = mine()
+            local clean, detail, about = mine(), words.read(), lineNow()
+            local by = plain(byBox.Text, 20)
             local _, on = S.cfgSummary(clean, clean)
             Win:Dialog({ Title = "Share this with everyone?", Icon = "sparkles", Text = "\"" .. name .. "\" with " .. on .. " switches on goes to the public library, shown as by "
-                .. (plain(byBox.Text, 20) ~= "" and plain(byBox.Text, 20) or "Anonymous") .. ". It is stored on textdb.dev, a free public service: anyone can read it, and nobody can promise it stays there. Only the owner of this hub can take it out again, you can't, so look at it once more.",
+                .. (by ~= "" and by or "Anonymous") .. ". It is stored on textdb.dev, a free public service: anyone can read it, and nobody can promise it stays there. You can change the description and tips later, but only the owner of this hub can take it out again.",
                 Buttons = { { "Cancel", "ghost" }, { "Share", "accent", function()
                     if sharing then return end
                     sharing = true
                     ui.Notify("Sharing...")
-                    local okP, it, list = pcall(cloud.publish, { name = name, by = plain(byBox.Text, 20), about = plain(aboutBox.Text, 80), on = on }, clean, items)
+                    local okP, it, list = pcall(cloud.publish, { name = name, by = by, about = about, on = on }, clean, items, detail)
                     sharing = false
                     if okP and it then
                         mineKeys[it.id] = { name = it.name, by = it.by, about = it.about, on = it.on, at = it.at }
                         saveKeys()
                         offline = nil
+                        words.fill()
                         Scrap.Reveal(form, false); take(list)
                         ui.Notify("Shared. Everyone sees it when they open the library.")
                     else ui.Notify(okP and list or "The upload did not work.", true) end
                 end } } })
         end)
+        function edit(it, detail)
+            for _, c in ipairs(_q.GetChildren(book)) do if _q.IsA(c, "GuiObject") and c.Name ~= "Nav" and c.Name ~= "Hero" then c:Destroy() end end
+            local nav = _q.FindFirstChild(book, "Nav")
+            local pen = nav and _q.FindFirstChild(nav, "LibEditthetext")
+            if pen then pen:Destroy() end
+            local f = panel(book, 2, "Edit the text", "pencil", hue(it.id))
+            f.Name = "EditForm"
+            local w = writer(f, 1)
+            w.fill(detail)
+            local r = flow(f, 9)
+            local save = button(r, "Save the text", "check", 1, "accent", UDim2.fromOffset(142, 38))
+            local cancel = button(r, "Cancel", "circle-x", 2, nil, UDim2.fromOffset(100, 38))
+            cancel.MouseButton1Click:Connect(function() open(it) end)
+            save.MouseButton1Click:Connect(function()
+                local why = w.problem()
+                if why then ui.Notify(why, true); return end
+                if sharing then ui.Notify("One moment, the last change is still going out.", true); return end
+                sharing = true
+                local ok, done, whyS = pcall(cloud.rewrite, it.id, w.read())
+                sharing = false
+                if ok and done then ui.Notify("Text saved. Everyone sees it now."); if f.Parent then open(it) end
+                else ui.Notify(ok and whyS or "That did not work.", true) end
+            end)
+        end
         local codeForm = stack(wide, 1.6, 6)
         codeForm.Name, codeForm.Visible = "CodeForm", false
         local codeBox = Scrap.Input({ Parent = codeForm, Name = "CodeBox", Order = 1, Icon = "clipboard", Placeholder = "Paste a share code (starts with SCRAP1.)" })
         local shown = stack(codeForm, 2, 10)
-        paste.MouseButton1Click:Connect(function() Scrap.Reveal(codeForm, not codeForm.Visible) end)
+        paste.MouseButton1Click:Connect(function() closeBook(); Scrap.Reveal(codeForm, not codeForm.Visible) end)
         function S.readShareCode(t)
             t = tostring(t or ""):gsub("%s", "")
             if t:sub(1, 7) ~= "SCRAP1." or #t > 120000 then return nil end
@@ -10618,13 +11124,13 @@ do
             local clean, kept, dropped = S.cfgClean(d.config, shape())
             if kept == 0 then return nil end
             local name = plain(d.name, 24)
-            return clean, S.rude(name) and "Shared config" or name, dropped
+            return clean, S.rude(name) and "Shared config" or name, dropped, (S.libDetail(d))
         end
         codeBox:GetPropertyChangedSignal("Text"):Connect(function()
             for _, c in ipairs(_q.GetChildren(shown)) do if _q.IsA(c, "GuiObject") then c:Destroy() end end
             if codeBox.Text == "" then return end
-            local clean, name, dropped = S.readShareCode(codeBox.Text)
-            if clean then preview(shown, clean, dropped, name, HUES[2]) else Scrap.Note(shown, "That is not a complete share code.", 1) end
+            local clean, name, dropped, detail = S.readShareCode(codeBox.Text)
+            if clean then body(shown, clean, dropped, name, HUES[2], nil, detail) else Scrap.Note(shown, "That is not a complete share code.", 1) end
         end)
         pcall(function()
             local d = Http:JSONDecode(readText(CACHE))
@@ -10642,6 +11148,17 @@ do
     local HOST = "ntfy.sh"
     local COOL, MAXTEXT, MAXNAME, KEEP = 4, 160, 18, 80
     S.chatRules = { COOL = COOL, MAXTEXT = MAXTEXT, MAXNAME = MAXNAME }
+    S.chatFaces = { "\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F622}", "\u{1F525}" }
+    local function plainKey(k) return type(k) == "string" and #k <= 40 and k:find("^[%w_%-:]+$") ~= nil end
+    function S.chatMentions(text, name)
+        local low, want, from = text:lower(), "@" .. name:lower(), 1
+        while true do
+            local a, b = low:find(want, from, true)
+            if not a then return nil end
+            if not low:sub(b + 1, b + 1):find("[%w\128-\255]") then return a, b end
+            from = b + 1
+        end
+    end
     function S.chatClean(t, n)
         t = tostring(t or ""):gsub("[%c]", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
         if not utf8.len(t) then t = t:gsub("[\128-\255]", "") end
@@ -10660,6 +11177,7 @@ do
         local topics = { Global = "smb-chat-global-v1-7c1e94", Local = "smb-chat-lobby-" .. S.sha256("smb chat " .. tostring(o.job)):sub(1, 24) }
         local roomOf = { [topics.Global] = "Global", [topics.Local] = "Local" }
         local known, spoke, pending, turn, newest = {}, {}, {}, 0, nil
+        local reacted, lastReact = {}, -99
         local sock, heard = nil, 0
         K.topics = topics
         local function state(s, text) K.state, K.stateText = s, text; o.onState(s, text) end
@@ -10671,6 +11189,40 @@ do
             table.insert(list, at, m)
             if #list > KEEP then table.remove(list, 1) end
             o.onMessage(room, m, at < #list)
+        end
+        function K.find(room, key)
+            if key then for _, m in ipairs(K.rooms[room]) do if m.key == key then return m end end end
+        end
+        local function answered(room, key)
+            local m = K.find(room, key)
+            return { key = key, id = m and m.id, name = m and m.name, hue = m and m.hue, text = m and m.text, mine = m and m.mine }
+        end
+        local function react(room, m, face, id, on)
+            m.faces = m.faces or {}
+            local who = m.faces[face] or {}
+            if (who[id] or false) == on then return end
+            m.faces[face] = who
+            who[id] = on or nil
+            if next(who) == nil then m.faces[face] = nil end
+            o.onMessage(room, m, true)
+        end
+        function K.people(room)
+            local l, had = {}, {}
+            for i = #K.rooms[room], 1, -1 do
+                local m = K.rooms[room][i]
+                if not m.mine and not had[m.id] then had[m.id] = true; l[#l + 1] = { id = m.id, name = m.name, hue = m.hue } end
+            end
+            return l
+        end
+        local function named(room, text)
+            local l, out = K.people(room), {}
+            l[#l + 1] = { id = o.me.id, name = o.me.name }
+            table.sort(l, function(a, b) return #a.name > #b.name end)
+            for _, p in ipairs(l) do
+                local a, b = S.chatMentions(text, p.name)
+                if a then out[#out + 1] = p.id; text = text:sub(1, a - 1) .. ("_"):rep(b - a + 1) .. text:sub(b + 1) end
+            end
+            return out
         end
         local function take(raw)
             local ok, e = pcall(o.decode, raw)
@@ -10689,15 +11241,33 @@ do
                 if mine.wait then mine.wait = false; o.onMessage(room, mine, true) end
                 return
             end
+            local face = tonumber(m.x)
+            if face then
+                local to = plainKey(m.k) and K.find(room, m.k)
+                if not to or not S.chatFaces[face] or o.muted[m.i] then return end
+                local r = reacted[m.i]
+                if not r or r[1] ~= at then r = { at, 0 }; reacted[m.i] = r end
+                r[2] += 1
+                if r[2] <= 3 then react(room, to, face, m.i, m.off ~= true) end
+                return
+            end
             local text, name = S.chatClean(m.t, MAXTEXT), S.chatClean(m.u, MAXNAME)
             if text == "" or o.muted[m.i] or S.chatRefuse(text) then return end
             if spoke[m.i] and math.abs(at - spoke[m.i]) < COOL - 1 then return end
             spoke[m.i] = at
             if name == "" or S.rude and S.rude(name) then name = "Somebody" end
-            add(room, { id = m.i, name = name, hue = math.clamp(math.floor(tonumber(m.c) or 1), 1, 8), text = text, at = at, mine = m.i == o.me.id })
+            local key = plainKey(m.n) and m.i .. ":" .. m.n or nil
+            if key and K.find(room, key) then return end
+            local x = { id = m.i, name = name, hue = math.clamp(math.floor(tonumber(m.c) or 1), 1, 8), text = text, at = at, mine = m.i == o.me.id, key = key }
+            if plainKey(m.r) then x.re = answered(room, m.r) end
+            if not x.mine then
+                x.ping = x.re and x.re.mine and "reply" or table.find(named(room, text), o.me.id) and "ping" or nil
+                if not x.ping and type(m.p) == "table" then for i = 1, 4 do if m.p[i] == o.me.id then x.ping = "ping" end end end
+            end
+            add(room, x)
         end
         K.take = take
-        function K.say(room, text)
+        function K.say(room, text, re)
             text = S.chatClean(text, MAXTEXT)
             if text == "" then return false, "Write something first." end
             if not K.on then return false, "You are not in the chat." end
@@ -10706,12 +11276,15 @@ do
             if no then return false, no end
             K.lastSend = o.clock()
             local n = o.guid():gsub("%W", ""):sub(1, 12)
-            local m = { id = o.me.id, name = o.me.name, hue = o.me.hue, text = text, at = o.now(), mine = true, wait = true }
+            local m = { id = o.me.id, name = o.me.name, hue = o.me.hue, text = text, at = o.now(), mine = true, wait = true, key = o.me.id .. ":" .. n }
+            if re and re.key then m.re = answered(room, re.key) end
+            local called = {}
+            for _, id in ipairs(named(room, text)) do if #called < 4 and id ~= o.me.id then called[#called + 1] = id end end
             pending[n] = m
             add(room, m)
             o.spawn(function()
                 local ok, r = pcall(o.send, { Url = "https://" .. HOST .. "/" .. topics[room], Method = "POST", Headers = { ["Content-Type"] = "text/plain" },
-                    Body = o.encode({ v = 1, i = o.me.id, n = n, u = o.me.name, c = o.me.hue, t = text }) })
+                    Body = o.encode({ v = 1, i = o.me.id, n = n, u = o.me.name, c = o.me.hue, t = text, r = m.re and m.re.key or nil, p = #called > 0 and called or nil }) })
                 local code = ok and type(r) == "table" and tonumber(r.StatusCode) or 0
                 if code >= 200 and code < 300 then
                     if m.wait then m.wait = false; o.onMessage(room, m, true) end
@@ -10720,6 +11293,21 @@ do
                     pending[n] = nil
                     o.onMessage(room, m, true)
                 end
+            end)
+            return true
+        end
+        function K.react(room, m, face)
+            if not K.on then return false, "You are not in the chat." end
+            if not m.key or m.wait or m.failed then return false, "You can't react to this message." end
+            if o.clock() - lastReact < 1 then return false, "One reaction a second.", true end
+            lastReact = o.clock()
+            local on = not (m.faces and m.faces[face] and m.faces[face][o.me.id])
+            react(room, m, face, o.me.id, on)
+            o.spawn(function()
+                local ok, r = pcall(o.send, { Url = "https://" .. HOST .. "/" .. topics[room], Method = "POST", Headers = { ["Content-Type"] = "text/plain" },
+                    Body = o.encode({ v = 1, i = o.me.id, n = o.guid():gsub("%W", ""):sub(1, 12), u = o.me.name, c = o.me.hue, t = "", x = face, k = m.key, off = not on or nil }) })
+                local code = ok and type(r) == "table" and tonumber(r.StatusCode) or 0
+                if code < 200 or code >= 300 then react(room, m, face, o.me.id, not on) end
             end)
             return true
         end
@@ -10788,7 +11376,12 @@ do
             return n
         end
         function K.forget(id)
-            for _, list in pairs(K.rooms) do for i = #list, 1, -1 do if list[i].id == id then table.remove(list, i) end end end
+            for _, list in pairs(K.rooms) do for i = #list, 1, -1 do if list[i].id == id then table.remove(list, i)
+                else
+                    local m = list[i]
+                    if m.re and m.re.id == id then m.re = { key = m.re.key } end
+                    for f, who in pairs(m.faces or {}) do who[id] = nil; if next(who) == nil then m.faces[f] = nil end end
+                end end end
         end
         return K
     end
@@ -10812,6 +11405,7 @@ do
         me.hue = math.clamp(math.floor(tonumber(me.hue) or math.random(#HUES)), 1, #HUES)
         me.muted = type(me.muted) == "table" and me.muted or {}
         if me.pings == nil then me.pings = true end
+        if me.alerts == nil then me.alerts = true end
         local function keep() pcall(function() writefile(FILE, Http:JSONEncode(me)) end) end
 
         local function text(parent, p)
@@ -10865,6 +11459,7 @@ do
         local slide = Scrap.Paint(New("Frame", { Name = "Slide", Size = UDim2.new(0.5, -6, 1, -8), Position = UDim2.new(0, 4, 0, 4), ZIndex = 4 }, rooms), "BackgroundColor3", "accent")
         Scrap.Round(slide, 10)
         local tab, unread, open = {}, { Global = 0, Local = 0 }, "Global"
+        local called = {}
         for i, d in ipairs({ { "Global", "sparkles" }, { "Local", "users-round" } }) do
             local f = New("Frame", { Name = "ChatRoom" .. d[1], Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromScale((i - 1) / 2, 0), BackgroundTransparency = 1, ZIndex = 5 }, rooms)
             local mid = New("Frame", { Name = "Mid", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 5 }, f)
@@ -10886,9 +11481,10 @@ do
         Scrap.Pad(sf, 14, 12); Scrap.List(sf, 3)
         local sc = Win:Scroller(sf, box)
         local page = tool.tab.Page
+        local strip = 0
         local function fit()
             local h = page.AbsoluteSize.Y / math.max(Win.Scale or 1, 0.1)
-            if h > 0 then box.Size = UDim2.new(1, 0, 0, math.clamp(math.floor(h - (Win.Touch and 210 or 200)), 170, 440)) end
+            if h > 0 then box.Size = UDim2.new(1, 0, 0, math.clamp(math.floor(h - (Win.Touch and 226 or 200) - strip), 140, 440)) end
         end
         page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
         fit()
@@ -10906,11 +11502,120 @@ do
                     me.muted[m.id] = true; keep(); K.forget(m.id); tool.redraw()
                 end } } })
         end
+        local writeIn, answer
+        local menu
+        local function esc(t) return (t:gsub("[&<>\"']", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ["\""] = "&quot;", ["'"] = "&apos;" })) end
+        local function coloured(m)
+            local spots = {}
+            local function mark(name, hue)
+                local a, b = S.chatMentions(m.text, name)
+                if a then spots[#spots + 1] = { a, b, hue } end
+            end
+            mark(me.name, me.hue)
+            for _, p in ipairs(K.people(open)) do mark(p.name, p.hue) end
+            table.sort(spots, function(a, b) return a[1] < b[1] or a[1] == b[1] and a[2] > b[2] end)
+            local out, at = {}, 1
+            for _, x in ipairs(spots) do
+                if x[1] >= at then
+                    out[#out + 1] = esc(m.text:sub(at, x[1] - 1))
+                    out[#out + 1] = m.mine and "<b><u>" .. esc(m.text:sub(x[1], x[2])) .. "</u></b>" or ("<font color=\"#%s\"><b>%s</b></font>"):format(HUES[x[3]]:ToHex(), esc(m.text:sub(x[1], x[2])))
+                    at = x[2] + 1
+                end
+            end
+            return table.concat(out) .. esc(m.text:sub(at)), #spots > 0
+        end
+        local function onlyFaces(t)
+            local n = 0
+            for _, c in utf8.codes(t) do
+                if c >= 0x1F000 or c >= 0x2600 and c <= 0x27BF then n += 1 elseif c ~= 0x20 and c ~= 0xFE0F and c ~= 0x200D then return false end
+            end
+            return n > 0 and n <= 3
+        end
+        local function jumpTo(key)
+            local m = K.find(open, key)
+            local r = m and rows[m]
+            if not r then ui.Notify("That message is too old, it is no longer here.") return end
+            sc.To(sf.CanvasPosition.Y + r.row.AbsolutePosition.Y - sf.AbsolutePosition.Y - 40)
+            r.row.BackgroundColor3, r.row.BackgroundTransparency = WHITE, 0.82
+            Scrap.Tween(r.row, 1.4, { BackgroundTransparency = 1 })
+        end
+        local function faces(m)
+            local r = rows[m]
+            if r.chips then r.chips:Destroy(); r.chips = nil end
+            if not m.faces or next(m.faces) == nil then return end
+            local f = New("Frame", { Name = "Chips", Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = 4, ZIndex = 5 }, r.col)
+            Scrap.List(f, 5, true).HorizontalAlignment = m.mine and Enum.HorizontalAlignment.Right or Enum.HorizontalAlignment.Left
+            r.chips = f
+            for i, face in ipairs(S.chatFaces) do
+                local who = m.faces[i]
+                if who then
+                    local n = 0
+                    for _ in pairs(who) do n += 1 end
+                    local b = New("TextButton", { Name = "ChatReaction", Text = face .. " " .. n, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(n > 9 and 48 or 40, 24), BackgroundColor3 = WHITE, BackgroundTransparency = 0.9, LayoutOrder = i, ZIndex = 6 }, f)
+                    Scrap.Round(b, 9)
+                    if who[me.id] then Scrap.Paint(Scrap.Outline(b, WHITE, 1, 0.2), "Color", "accent") end
+                    Scrap.Tippable(b, { Text = "Reaction" })
+                    b.MouseButton1Click:Connect(function() tool.react(m, i) end)
+                end
+            end
+        end
+        function tool.react(m, i)
+            local ok, why, soft = K.react(open, m, i)
+            if not ok and why then ui.Notify(why, not soft) end
+        end
         local function look(m)
             local r = rows[m]
             if not r then return end
-            r.bubble.BackgroundTransparency = m.wait and 0.45 or m.failed and 0.7 or r.idle
+            r.bubble.BackgroundTransparency = m.wait and math.max(0.45, r.idle) or m.failed and math.max(0.7, r.idle) or r.idle
             if m.failed then r.note.Text, r.note.TextColor3, r.note.Visible = m.failed, C.danger, true end
+            faces(m)
+        end
+        local function closeMenu()
+            if menu and menu.f then menu.f:Destroy() end
+            menu = nil
+        end
+        local function openMenu(m)
+            local was = menu and menu.m
+            closeMenu()
+            local r = rows[m]
+            if was == m or not r then return end
+            local tall = Win.Touch and 36 or 30
+            local f = New("Frame", { Name = "ChatMenu", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 5, ZIndex = 5 }, r.col)
+            local side = m.mine and Enum.HorizontalAlignment.Right or Enum.HorizontalAlignment.Left
+            Scrap.List(f, 5).HorizontalAlignment = side
+            Scrap.Pad(f, 0, 3)
+            menu = { m = m, f = f }
+            local function line(n)
+                local l = New("Frame", { Name = "MenuLine", Size = UDim2.new(1, 0, 0, tall), BackgroundTransparency = 1, LayoutOrder = n, ZIndex = 5 }, f)
+                Scrap.List(l, 5, true).HorizontalAlignment = side
+                return l
+            end
+            if not m.failed and m.key then
+                local top = line(1)
+                for i, face in ipairs(S.chatFaces) do
+                    local b = New("TextButton", { Name = "ChatReact", Text = face, TextSize = 17, Size = UDim2.fromOffset(tall + 2, tall), BackgroundColor3 = WHITE, BackgroundTransparency = 0.9, LayoutOrder = i, ZIndex = 6 }, top)
+                    Scrap.Round(b, 9)
+                    Scrap.Tippable(b, { Text = "React" })
+                    b.MouseButton1Click:Connect(function() closeMenu(); tool.react(m, i) end)
+                end
+            end
+            local low, at = line(2), 0
+            local function act(name, words, fn)
+                at += 1
+                local b = Scrap.Button({ Parent = low, Name = name, Text = words, TextSize = 12, Order = at, Size = UDim2.fromOffset(math.ceil(width(words, 12)) + 26, tall) })
+                b.MouseButton1Click:Connect(function() closeMenu(); fn() end)
+            end
+            if m.failed then act("ChatAgain", "Write Again", function() writeIn(m.text, true) end)
+            elseif m.key then act("ChatReply", "Reply", function() answer(m) end) end
+            if not m.mine then act("ChatPing", "Ping", function() writeIn("@" .. m.name .. " ") end) end
+            if typeof(setclipboard) == "function" then act("ChatCopy", "Copy", function() ui.Notify(pcall(setclipboard, m.text) and "Message copied." or "Your executor can't copy text.") end) end
+            if not m.mine then act("ChatMute", "Mute", function() askMute(m) end) end
+            task.defer(function()
+                task.wait()
+                if not f.Parent then return end
+                local over = f.AbsolutePosition.Y + f.AbsoluteSize.Y - sf.AbsolutePosition.Y - sf.AbsoluteSize.Y + 12
+                if over > 0 then sc.To(sf.CanvasPosition.Y + over) end
+            end)
         end
         local function draw(m, pop)
             order += 1
@@ -10918,6 +11623,7 @@ do
             lastDrawn = m
             local hue = HUES[m.hue]
             local row = New("Frame", { Name = "Msg", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 4 }, sf)
+            Scrap.Round(row, 10)
             local side = m.mine and 0 or 38
             Scrap.List(row, 0, true)
             local gutter = New("Frame", { Name = "Gutter", Size = UDim2.fromOffset(side, 1), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 5 }, row)
@@ -10926,8 +11632,8 @@ do
             ls.HorizontalAlignment = m.mine and Enum.HorizontalAlignment.Right or Enum.HorizontalAlignment.Left
             if not near then
                 New("Frame", { Name = "Gap", Size = UDim2.new(1, 0, 0, 6), BackgroundTransparency = 1, LayoutOrder = 0 }, col)
-                text(col, { Name = "Who", Text = (m.mine and "You" or m.name) .. "   " .. os.date("%H:%M", m.at), TextSize = 11, TextColor3 = m.mine and C.faint or hue, TextXAlignment = m.mine and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left,
-                    Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 1 })
+                text(col, { Name = "Who", Text = (m.mine and "You" or m.name) .. "   " .. os.date("%H:%M", m.at) .. (m.ping == "reply" and "   replied to you" or m.ping and "   pinged you" or ""), TextSize = 11, TextColor3 = m.mine and C.faint or hue,
+                    TextXAlignment = m.mine and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 1 })
                 if not m.mine then
                     local a = New("TextButton", { Name = "Avatar", Text = letter(m.name), TextSize = 14, TextColor3 = C.ink, Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(0, 24), BackgroundColor3 = hue, BackgroundTransparency = 0, ZIndex = 6 }, gutter)
                     Scrap.Round(a, 10)
@@ -10935,15 +11641,32 @@ do
                 end
             end
             local most = math.max(120, sf.AbsoluteSize.X / math.max(Win.Scale or 1, 0.1) * 0.74 - 40)
-            local want = math.ceil(width(m.text, 14)) + 26
-            local bubble = New("Frame", { Name = "Bubble", Size = UDim2.new(0, math.min(want, most), 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, BackgroundColor3 = WHITE, ZIndex = 5 }, col)
+            local big = not m.re and onlyFaces(m.text)
+            local rich, called_ = coloured(m)
+            local want = math.ceil(width(m.text, big and 32 or 14) * (called_ and 1.06 or 1)) + 26
+            local quote = m.re and (m.re.text or "An earlier message") or nil
+            if quote then want = math.max(want, math.min(260, math.ceil(math.max(width(quote, 12), width(m.re.name or "", 11))) + 48)) end
+            local ink = m.mine and C.ink or C.text
+            local bubble = New("TextButton", { Name = "Bubble", Text = "", Size = UDim2.new(0, math.min(want, most), 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, BackgroundColor3 = WHITE, ZIndex = 5 }, col)
             Scrap.Round(bubble, 13)
-            if m.mine then Scrap.Paint(bubble, "BackgroundColor3", "accent") end
-            local idle = m.mine and 0.04 or 0.89
-            Scrap.Pad(bubble, 12, 7)
-            text(bubble, { Name = "Text", Text = m.text, TextSize = 14, TextColor3 = m.mine and C.ink or C.text, TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 6 })
+            if m.mine or m.ping then Scrap.Paint(bubble, "BackgroundColor3", "accent") end
+            if m.ping then Scrap.Paint(Scrap.Outline(bubble, WHITE, 1, 0.35), "Color", "accent") end
+            local idle = big and 1 or m.mine and 0.04 or m.ping and 0.8 or 0.89
+            Scrap.Pad(bubble, big and 2 or 12, big and 1 or 7)
+            Scrap.List(bubble, 5)
+            if quote then
+                local q = New("TextButton", { Name = "ChatQuote", Text = "", Size = UDim2.new(1, 0, 0, m.re.name and 38 or 24), BackgroundColor3 = m.mine and Color3.new() or WHITE, BackgroundTransparency = m.mine and 0.86 or 0.92, ClipsDescendants = true, LayoutOrder = 1, ZIndex = 6 }, bubble)
+                Scrap.Round(q, 7)
+                New("Frame", { Name = "Edge", Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = m.mine and C.ink or m.re.hue and HUES[m.re.hue] or C.faint, ZIndex = 7 }, q)
+                if m.re.name then text(q, { Name = "To", Text = m.re.mine and "You" or m.re.name, TextSize = 11, TextColor3 = m.mine and C.ink or HUES[m.re.hue], Position = UDim2.fromOffset(11, 4), Size = UDim2.new(1, -18, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 7 }) end
+                text(q, { Name = "Said", Text = quote, TextSize = 12, TextColor3 = m.mine and C.ink or C.sub, TextTransparency = m.mine and 0.2 or 0, Position = UDim2.fromOffset(11, m.re.name and 18 or 4), Size = UDim2.new(1, -18, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 7 })
+                Scrap.Tippable(q, { Text = "Replied message" })
+                q.MouseButton1Click:Connect(function() jumpTo(m.re.key) end)
+            end
+            text(bubble, { Name = "Text", RichText = true, Text = rich, TextSize = big and 32 or 14, TextColor3 = ink, TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, ZIndex = 6 })
+            bubble.MouseButton1Click:Connect(function() openMenu(m) end)
             local note = text(col, { Name = "Failed", Text = "", TextSize = 11, Size = UDim2.new(1, 0, 0, 14), TextXAlignment = Enum.TextXAlignment.Right, LayoutOrder = 3, Visible = false })
-            rows[m] = { row = row, bubble = bubble, idle = idle, note = note }
+            rows[m] = { row = row, col = col, bubble = bubble, idle = idle, note = note }
             look(m)
             if pop then
                 local z = New("UIScale", { Scale = 0.8 }, bubble)
@@ -10953,7 +11676,8 @@ do
         local function marks()
             for name, t in pairs(tab) do
                 local n = unread[name]
-                t.badge.Visible, t.badge.Text = n > 0, n > 99 and "99" or tostring(n)
+                t.badge.Visible, t.badge.Text = n > 0, (called[name] and "@ " or "") .. (n > 99 and "99" or n)
+                t.badge.Size = UDim2.fromOffset(called[name] and 38 or 24, 18)
             end
             sideDot.Visible = unread.Global + unread.Local > 0
         end
@@ -10966,6 +11690,7 @@ do
                 or "Only people in your lobby who also run this hub can read this room. No messages yet."
         end
         function tool.redraw()
+            closeMenu()
             for _, r in pairs(rows) do r.row:Destroy() end
             rows, order, lastDrawn = {}, 0, nil
             for _, m in ipairs(K.rooms[open]) do draw(m) end
@@ -10974,8 +11699,9 @@ do
         end
         local function showing(room) return Win.Open and Win.Tab == tool.tab and room == open end
         local function pick(name)
+            if open ~= name and answer then answer(nil) end
             open = name
-            unread[name] = 0
+            unread[name], called[name] = 0, nil
             for n, t in pairs(tab) do
                 local on = n == name
                 Scrap.Tween(t.l, 0.2, { TextColor3 = on and C.ink or C.sub }); Scrap.Tween(t.ic, 0.2, { ImageColor3 = on and C.ink or C.sub })
@@ -10988,19 +11714,89 @@ do
         down.MouseButton1Click:Connect(function() downRow.Visible = false; sc.To(sc.Max()) end)
         sf:GetPropertyChangedSignal("CanvasPosition"):Connect(function() if downRow.Visible and atEnd() then downRow.Visible = false end end)
 
-        local quick = New("Frame", { Name = "Quick", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 5 }, inside)
+        local quick = New("Frame", { Name = "Quick", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 6 }, inside)
         local ql = Scrap.List(quick, 6, true); ql.Wraps = true
-        local bar = New("Frame", { Name = "Compose", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 3 }, inside)
-        local wrap = New("Frame", { Name = "Write", Size = UDim2.new(1, -112, 1, 0), BackgroundTransparency = 1 }, bar)
-        local input = Scrap.Input({ Parent = wrap, Name = "ChatInput", Icon = "pencil", Placeholder = "Write a message" })
+        local bar = New("Frame", { Name = "Compose", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 4 }, inside)
+        local sw, ew = Win.Touch and 78 or 104, Win.Touch and 42 or 38
+        local wrap = New("Frame", { Name = "Write", Position = UDim2.fromOffset(ew + 6, 0), Size = UDim2.new(1, -sw - ew - 14, 1, 0), BackgroundTransparency = 1 }, bar)
+        local input = Scrap.Input({ Parent = wrap, Name = "ChatInput", Placeholder = "Write a message" })
         local count = text(wrap, { Name = "Count", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.new(0, 34, 1, 0), TextSize = 11, TextColor3 = C.faint, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 9, Text = "" })
-        input.Size = UDim2.new(1, -76, 1, 0)
-        local send, sendRow, sendText = Scrap.Button({ Parent = bar, Name = "ChatSend", Text = "Send", Icon = "send", Style = "accent", Size = UDim2.new(0, 104, 1, 0) })
+        input.Position, input.Size = UDim2.fromOffset(12, 0), UDim2.new(1, -54, 1, 0)
+        local send, sendRow, sendText = Scrap.Button({ Parent = bar, Name = "ChatSend", Text = "Send", Icon = not Win.Touch and "send" or nil, Style = "accent", Size = UDim2.new(0, sw, 1, 0) })
         sendRow.AnchorPoint, sendRow.Position = Vector2.new(1, 0), UDim2.fromScale(1, 0)
-        local track = New("Frame", { Name = "Cooldown", Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, LayoutOrder = 4 }, inside)
+        local track = New("Frame", { Name = "Cooldown", Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, LayoutOrder = 5 }, inside)
         Scrap.Round(track, "full")
         local fill = Scrap.Paint(New("Frame", { Name = "Fill", Size = UDim2.fromScale(0, 1), ZIndex = 5 }, track), "BackgroundColor3", "accent")
         Scrap.Round(fill, "full")
+
+        local re, reLine = nil, New("Frame", { Name = "ReplyLine", Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, LayoutOrder = 3, Visible = false, ClipsDescendants = true }, inside)
+        Scrap.Round(reLine, 11)
+        local reEdge = New("Frame", { Name = "Edge", Size = UDim2.new(0, 3, 1, 0), ZIndex = 5 }, reLine)
+        local reWho = text(reLine, { Name = "ReplyTo", Position = UDim2.fromOffset(14, 5), Size = UDim2.new(1, -62, 0, 14), TextSize = 11, TextTruncate = Enum.TextTruncate.AtEnd })
+        local reText = text(reLine, { Name = "ReplyText", Position = UDim2.fromOffset(14, 19), Size = UDim2.new(1, -62, 0, 16), TextSize = 12, TextColor3 = C.sub, TextTruncate = Enum.TextTruncate.AtEnd })
+        local reStop = New("TextButton", { Name = "ChatReplyStop", Text = "", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 44, 1, 0), BackgroundTransparency = 1, ZIndex = 7 }, reLine)
+        Scrap.Icon(reStop, "x", 15, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageColor3 = C.sub, ZIndex = 8 })
+        Scrap.Tippable(reStop, { Text = "Don't reply" })
+        function answer(m)
+            local end_ = atEnd()
+            re = m
+            reLine.Visible, strip = m ~= nil, m and 50 or 0
+            if m then
+                reWho.Text, reWho.TextColor3, reEdge.BackgroundColor3, reText.Text = "Reply to " .. (m.mine and "yourself" or m.name), HUES[m.hue], HUES[m.hue], m.text
+                task.defer(function() input:CaptureFocus() end)
+            end
+            fit()
+            if end_ then toEnd() end
+        end
+        reStop.MouseButton1Click:Connect(function() answer(nil) end)
+        function writeIn(t, instead)
+            input.Text = instead and t or (input.Text .. (input.Text ~= "" and input.Text:sub(-1) ~= " " and " " or "") .. t)
+            task.defer(function() input:CaptureFocus(); pcall(function() input.CursorPosition = #input.Text + 1 end) end)
+        end
+
+        local sheet = New("TextButton", { Name = "EmojiSheet", Text = "", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -8), Size = UDim2.new(1, -16, 0, 154), BackgroundColor3 = Color3.fromRGB(28, 28, 32), BackgroundTransparency = 0, Visible = false, ZIndex = 20 }, box)
+        Scrap.Round(sheet, 13); Scrap.Outline(sheet, nil, 1, 0.88)
+        do
+            local list = New("ScrollingFrame", { Name = "Emojis", Size = UDim2.fromScale(1, 1), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = Win.Touch and 3 or 0, BackgroundTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y, ZIndex = 21 }, sheet)
+            Scrap.Pad(list, 8, 8)
+            local cell = Win.Touch and 42 or 36
+            New("UIGridLayout", { CellSize = UDim2.fromOffset(cell, cell), CellPadding = UDim2.fromOffset(3, 3), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+            Win:Scroller(list, sheet)
+            local all = { 0x1F602, 0x1F923, 0x1F60A, 0x1F60E, 0x1F60D, 0x1F970, 0x1F609, 0x1F914, 0x1F928, 0x1F610, 0x1F644, 0x1F62C, 0x1F634, 0x1F62D, 0x1F622, 0x1F621, 0x1F631, 0x1F633, 0x1F97A, 0x1F608, 0x1F480, 0x1F47B, 0x1F921, 0x1F44B,
+                0x1F44D, 0x1F44E, 0x1F44F, 0x1F64F, 0x1F4AA, 0x1F91D, 0x1F440, 0x1F525, 0x1F4AF, 0x2728, 0x2B50, 0x1F389, 0x1F3C6, 0x1F451, 0x1F494, 0x1F49C, 0x1F499, 0x1F49A, 0x1F4A4, 0x1F4A5, 0x1F6A8, 0x1F3C3, 0x1F697, 0x1F36C }
+            for i, c in ipairs(all) do
+                local b = New("TextButton", { Name = "ChatEmojiPick", Text = utf8.char(c), TextSize = 21, BackgroundColor3 = WHITE, BackgroundTransparency = 1, LayoutOrder = i, ZIndex = 22 }, list)
+                Scrap.Round(b, 9)
+                b.MouseEnter:Connect(function() b.BackgroundTransparency = 0.88 end)
+                b.MouseLeave:Connect(function() b.BackgroundTransparency = 1 end)
+                b.MouseButton1Click:Connect(function() input.Text = input.Text .. utf8.char(c) end)
+            end
+        end
+        local smile = Scrap.Button({ Parent = bar, Name = "ChatEmoji", Text = "\u{1F642}", TextSize = 18, Size = UDim2.new(0, ew, 1, 0) })
+        smile.MouseButton1Click:Connect(function() sheet.Visible = not sheet.Visible end)
+
+        local names = New("Frame", { Name = "Names", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 8, 1, -8), Size = UDim2.new(1, -16, 0, Win.Touch and 48 or 42), BackgroundColor3 = Color3.fromRGB(28, 28, 32), BackgroundTransparency = 0, Visible = false, ClipsDescendants = true, ZIndex = 20 }, box)
+        Scrap.Round(names, 13); Scrap.Outline(names, nil, 1, 0.88); Scrap.Pad(names, 6, 6); Scrap.List(names, 5, true)
+        local function suggest()
+            for _, c in ipairs(_q.GetChildren(names)) do if c.Name == "ChatPerson" then c:Destroy() end end
+            local typed = input.Text:match("@([^@]*)$")
+            local n = 0
+            if K and K.on and typed and (utf8.len(typed) or 99) <= MAXNAME then
+                for _, p in ipairs(K.people(open)) do
+                    if n < 4 and p.name:lower():sub(1, #typed) == typed:lower() and #typed < #p.name + 1 then
+                        n += 1
+                        local b = New("TextButton", { Name = "ChatPerson", Text = "@" .. p.name, TextSize = 13, TextColor3 = HUES[p.hue], Size = UDim2.new(0, math.ceil(width("@" .. p.name, 13)) + 20, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 0.92, LayoutOrder = n, ZIndex = 21 }, names)
+                        Scrap.Round(b, 9)
+                        Scrap.Tippable(b, { Text = "Ping this person" })
+                        b.MouseButton1Click:Connect(function() writeIn(input.Text:sub(1, #input.Text - #typed) .. p.name .. " ", true) end)
+                    end
+                end
+            end
+            names.Visible = n > 0
+            if n > 0 then sheet.Visible = false end
+        end
+        input:GetPropertyChangedSignal("Text"):Connect(suggest)
+
         local ticking = false
         local function cool()
             if ticking then return end
@@ -11016,8 +11812,8 @@ do
         end
         local function say(t)
             if not K then return false end
-            local ok, why, soft = K.say(open, t)
-            if ok then cool(); toEnd() elseif why then ui.Notify(why, not soft) end
+            local ok, why, soft = K.say(open, t, re)
+            if ok then answer(nil); sheet.Visible = false; cool(); toEnd() elseif why then ui.Notify(why, not soft) end
             return ok
         end
         local function sendBox() if say(input.Text) then input.Text = "" end end
@@ -11034,7 +11830,7 @@ do
             b.MouseButton1Click:Connect(function() say(t) end)
         end
 
-        local who = New("Frame", { Name = "You", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, LayoutOrder = 6 }, inside)
+        local who = New("Frame", { Name = "You", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, LayoutOrder = 7 }, inside)
         Scrap.Round(who, 16); Scrap.Pad(who, 14, 14); Scrap.List(who, 10)
         local line = New("Frame", { Name = "NameLine", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 1 }, who)
         local nw = New("Frame", { Name = "NameWrap", Size = UDim2.new(1, -236, 1, 0), BackgroundTransparency = 1 }, line)
@@ -11068,7 +11864,9 @@ do
         ring()
         local _, pings = Scrap.Toggle({ Parent = who, Name = "ToggleRow_ChatPings", Text = "Lobby Chat Pings", State = me.pings == true, Order = 3, Pin = false })
         pings.OnChanged(function(v) me.pings = v; keep() end)
-        local last = New("Frame", { Name = "LastLine", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 4 }, who)
+        local _, alerts = Scrap.Toggle({ Parent = who, Name = "ToggleRow_ChatAlerts", Text = "Chat Mention Alerts", State = me.alerts == true, Order = 4, Pin = false })
+        alerts.OnChanged(function(v) me.alerts = v; keep() end)
+        local last = New("Frame", { Name = "LastLine", Size = UDim2.new(1, 0, 0, Win.Touch and 42 or 38), BackgroundTransparency = 1, LayoutOrder = 5 }, who)
         local un = Scrap.Button({ Parent = last, Name = "ChatUnmute", Text = "Unmute Everyone", Icon = "users-round", Size = UDim2.new(0.5, -4, 1, 0) })
         local leave, leaveRow = Scrap.Button({ Parent = last, Name = "ChatLeave", Text = "Leave the Chat", Icon = "log-out", Size = UDim2.new(0.5, -4, 1, 0) })
         leaveRow.Position = UDim2.new(0.5, 4, 0, 0)
@@ -11077,8 +11875,9 @@ do
             table.clear(me.muted); keep()
             ui.Notify(had and "Everyone is unmuted." or "Nobody is muted.")
         end)
-        Scrap.Note(inside, "Everybody can read this chat and names are not checked, so don't believe a name and never tell anything private. Tap the letter next to a message to mute that person.", 7)
+        Scrap.Note(inside, "Press a message to reply, react, ping, copy or mute. Type @ to pick somebody.\n\nEverybody can read this chat and names are not checked, so don't believe a name and never tell anything private.", 8)
 
+        local rang = {}
         local send0 = typeof(request) == "function" and request or typeof(http_request) == "function" and http_request or nil
         local connect
         pcall(function() connect = WebSocket and WebSocket.connect end)
@@ -11098,7 +11897,7 @@ do
                         local stay = not (atEnd() or m.mine)
                         draw(m, seen)
                         if #K.rooms[room] >= KEEP then
-                            for x, r in pairs(rows) do if not table.find(K.rooms[room], x) then r.row:Destroy(); rows[x] = nil end end
+                            for x, r in pairs(rows) do if not table.find(K.rooms[room], x) then if menu and menu.m == x then menu = nil end r.row:Destroy(); rows[x] = nil end end
                         end
                         if stay then downRow.Visible = true else toEnd(not seen) end
                     end
@@ -11107,8 +11906,15 @@ do
                 local fresh = os.time() - m.at < 30
                 if not seen and not m.mine and fresh then
                     unread[room] += 1
+                    if m.ping then called[room] = true end
                     marks()
-                    if room == "Local" and me.pings then Win:Notify({ Title = m.name, Text = m.text, Icon = "bell", Color = HUES[m.hue], Time = 5 }) end
+                    local quiet = os.clock() - (rang[m.id] or -99) < 10
+                    if m.ping and me.alerts then
+                        if not quiet then
+                            rang[m.id] = os.clock()
+                            Win:Notify({ Title = m.name .. (m.ping == "reply" and " replied to you" or " pinged you"), Text = m.text, Icon = "bell", Color = HUES[m.hue], Time = 8 })
+                        end
+                    elseif room == "Local" and me.pings then Win:Notify({ Title = m.name, Text = m.text, Icon = "bell", Color = HUES[m.hue], Time = 5 }) end
                 end
             end })
         S.chat = K
@@ -11122,7 +11928,7 @@ do
         end)
         leave.MouseButton1Click:Connect(function()
             me.joined = false; keep(); K.stop()
-            unread.Global, unread.Local = 0, 0; marks()
+            unread.Global, unread.Local = 0, 0; table.clear(called); marks()
             gate.Visible, inside.Visible = true, false
         end)
         status("Not connected")
@@ -11131,7 +11937,7 @@ do
         task.spawn(function()
             while not S.closed do
                 task.wait(0.5)
-                if unread[open] > 0 and showing(open) then unread[open] = 0; marks(); toEnd() end
+                if unread[open] > 0 and showing(open) then unread[open], called[open] = 0, nil; marks(); toEnd() end
             end
             K.stop()
         end)
@@ -12555,6 +13361,7 @@ do
         ["Show Farm Plan"] = "Draws what the farm is thinking: a numbered badge on every machine in the order it wants to do them, with the time left and how quiet it is there, glowing arcs in between, and the items it is about to sweep up. Tap the card to make it small. Only you can see it.",
         ["Wall Check"] = "A Twisted behind a wall doesn't scare the farm away. Shelves, chairs and windows don't count as walls, they see across those. It still lets go if the Twisted is after you, right up against the wall, or about to come through the door. Also works when you extract by hand with Auto Stop Extracting on.",
         ["Auto Teleport in Panic"] = "Teleports you to the elevator as soon as panic mode starts. If you are still outside in the last 10 seconds, it takes you there again. Works without Start Farm.",
+        ["Chat Mention Alerts"] = "Shows a message on your screen when somebody pings you with @ or replies to you, in both rooms, while you aren't looking at the chat.",
         ["Lobby Chat Pings"] = "Shows a small message on your screen when somebody in your lobby writes in the Local chat while you aren't looking at it.",
         ["Auto Sprint"] = "Sprints for you while you move, and stops when it isn't needed.",
         ["Auto Distract"] = "Keeps the Twisteds chasing you so everyone else can extract in peace. It pops up near each one, then hides in the fake elevator. When a Twisted stands between it and the next place, it goes deep under the map and around instead of straight through, and it keeps clear of Sprout's tendrils on the way. Before it comes back up it looks at the landing place, and waits a moment when somebody runs across it. A Dandy or Dyle that camps there gets lured away. Helps players who are being chased first. It does not keep a Twisted at an unfinished machine: it only shows itself where that draws the Twisted away. Twisteds that cannot notice anybody for a moment are skipped. Experimental Bobette only follows whoever is on her naughty list (the fewest presents given), so she is yours when that is you. Hold a movement key or the thumbstick to lead them that way yourself; with the free camera on, first set its Keys button to Lead. Leaves out Connie, Waxwell, Squirm, Rodger, Razzle and Dazzle, Blot, Dessa and Dioda, and Glisten until enraged. Keeps going with 1 or 2 hearts, so heal when you can. While you skate on an iced floor, it glides around in front of them instead of hiding. If the floor keeps putting you back, it stops and tells you. Turns Start Farm off.",
@@ -12564,6 +13371,19 @@ do
         ["Auto Use Items"] = "Uses your items at the right moment. Set when for each item in Filters, Item Use Triggers. With Infinite Stamina on, sodas set to Stamina or Always are used right away: the hub really runs for a moment, so you lose 1 stamina and the game lets you drink. During a farm it lets go of the machine for that when nobody is near.",
         ["Auto Use Heals"] = "Uses a Bandage or Health Kit when you are missing hearts.",
         ["Max Heals"] = "The most healing items you want to carry. Any extra ones stay on the ground.",
+        ["Share mine"] = "Opens the form to put your current settings into the library, with a description and tips.",
+        ["Code"] = "Reads a share code somebody gave you and shows what is in it before you save it.",
+        ["All configs"] = "Goes back to the list.",
+        ["Back to writing"] = "Goes back to the form. Everything you wrote is still there.",
+        ["Download"] = "Saves this config next to your own ones under Settings. Your current settings stay as they are.",
+        ["Download and use"] = "Saves this config and switches to it right away.",
+        ["Edit the text"] = "Changes the description and the tips of a config you shared. Its settings stay the same.",
+        ["Add a tip"] = "Adds another line for a short piece of advice. Up to 6 tips.",
+        ["Preview"] = "Shows how your config will look in the library. Nothing is shared yet.",
+        ["Upload for everyone"] = "Puts your current settings into the public library. It asks once more before anything is sent.",
+        ["Copy as code"] = "Copies your current settings, the description and the tips as one long text you can send to a friend.",
+        ["Save the text"] = "Replaces the description and tips everyone sees with what you wrote here.",
+        ["Show all changes"] = "Shows every setting that would be different from what you have now.",
         ["Auto Stop Extracting"] = "Lets go of the machine when a Twisted gets too close, so you can get away in time. With Wall Check on, a Twisted behind a wall doesn't count while the farm is working.",
         ["Auto Free Ichorling"] = "Frees your trapped Ichorling. The cage opens with one touch instead of holding the button. With Start Farm on it goes there by itself when it's safe, without the farm it opens as soon as you stand next to it.",
         ["Free Camera (Auto Distract)"] = "Lets you fly around freely while Auto Distract works. The movement keys, the thumbstick or the left stick fly, and you go where you look. Turn with the right mouse button, a finger or the right stick. The wheel or a pinch goes forward and back. The buttons on the right: Keys switches between flying and leading the Twisteds, Up and Down, and To Twisteds takes you to them. Off = the calm camera that follows the Twisteds.",
@@ -12726,6 +13546,18 @@ do
         ChatEnter = "Connects you to the chat. From then on the hub connects by itself when it starts, until you press Leave the Chat.",
         ChatRoomGlobal = "Everybody who runs this hub, in every server. The red number counts what you haven't read yet.",
         ChatRoomLocal = "Only people in your lobby or round who also run this hub. In a new server this room starts empty.",
+        Bubble = "Press a message to reply, react, ping, copy or mute.",
+        ChatEmoji = "Opens the emojis. Press one to add it to your message. One to three emojis alone are shown big.",
+        ChatReact = "Adds this reaction to the message. Press it again below the message to take it back.",
+        ChatReaction = "How many people reacted like this. Press it to join in, or to take yours back.",
+        ChatReply = "Answers this message. Your answer shows what it belongs to, and the person gets told.",
+        ChatReplyStop = "Writes a normal message instead of a reply.",
+        ChatQuote = "Goes to the message this one answers.",
+        ChatPing = "Puts @ and the name into your message. The person gets an alert when you send it.",
+        ChatPerson = "Puts this name into your message. The person gets an alert when you send it.",
+        ChatCopy = "Copies the text of this message.",
+        ChatMute = "Hides everything this person writes. It asks first, and they don't get told.",
+        ChatAgain = "Puts the text back into the box, so you can send it again.",
         ChatNewest = "Glides down to the newest message.",
         ChatSend = "Sends your message to the open room. After each message you wait 4 seconds, and the bar below shows how long is left. Enter works too.",
         ChatQuick = "Sends this line right away to the open room. It counts for the 4 seconds as well.",
@@ -12749,8 +13581,14 @@ do
         CfgSearch = "Type a part of a name to find that config.",
         MonKind = "How long the autofarm has spent on this since you started the hub. Point at it to see only this color in both charts.",
         TermFull = "Makes the terminal as big as your screen, with your picture and who hit you the most next to it. Click it again to go back.",
-        TermClear = "Deletes everything in the log for good. To only empty the screen, type clear below.",
-        TermCopy = "Copies the whole log as plain text. Your name is not in it.",
+        TermClear = "Deletes the run you are looking at for good. Your other runs stay. To only empty the screen, type clear below.",
+        TermCopy = "Copies the run you are looking at as plain text. Your name is not in it.",
+        ThisRun = "Hits, heals and deaths of the run you are in. The number is how often you got hit.",
+        LastRun = "The run before this one. The number is how often you got hit.",
+        Earlier = "All older runs, up to 25. Pick one to look at it. The number says how many there are, or how often you got hit in the one you picked.",
+        RunRow = "Shows what happened in this run.",
+        Fold = "Shows the whole story of this hit, or only the first lines.",
+        Forget = "Deletes all runs except the one you are in. It asks once more.",
         TermHelp = "Every command the terminal knows, sorted by topic. Click one to run it. A pencil means it is put in the line for you to finish.",
         HelpFind = "Search the commands by name or by what they do, like timer or hearts. Enter runs the first one.",
         HelpGroup = "Shows only the commands of this topic. Click it again to see all of them.",
@@ -13610,7 +14448,7 @@ do
         local topic
         local TOPICS = {
             death = function() local x = latest("death"); return x and x.who and ("The last one to get you was %s, on floor %s."):format(name(x.who), tostring(x.f or "?")) end,
-            worst = function() local w, n = worst(); return n >= 2 and ("%s hits you the most: %s in this log."):format(name(w), times(n)) end,
+            worst = function() local w, n = worst(); return n >= 2 and ("%s hits you the most: %s in all your runs."):format(name(w), times(n)) end,
             run = function()
                 if floorNow() <= 0 then return end
                 local r = thisRun()
@@ -13947,10 +14785,11 @@ do
                 if x.k == "hit" and (x.f or 0) > 0 then floors[x.f] = (floors[x.f] or 0) + 1; if not top or floors[x.f] > floors[top] then top = x.f end end
             end
             local w, n = worst()
-            return ("  %s, %s, %s in %s"):format(tint(COL.hit, count(c.hit, "hit")), tint(COL.heal, count(c.heal, "heal")), tint(COL.death, count(c.death, "death")), count(c.run, "run"))
+            local now = thisRun()
+            return "  This run: " .. count(now.hits, "hit") .. ", " .. count(now.heals, "heal") .. "\n" .. ("  All together: %s, %s, %s in %s"):format(tint(COL.hit, count(c.hit, "hit")), tint(COL.heal, count(c.heal, "heal")), tint(COL.death, count(c.death, "death")), count(c.run, "run"))
                 .. (w and "\n  most hits by " .. name(w) .. ", " .. times(n) or "") .. (top and floors[top] > 1 and ("\n  floor %d hurt the most, %s"):format(top, count(floors[top], "hit")) or "")
         end
-        function say.last() local x = latest("hit"); return x and rich(x) or "  no hit in the log yet" end
+        function say.last() local x = latest("hit"); return x and (thisRun().hits == 0 and dim("  from an earlier run:") .. "\n" or "") .. rich(x) or "  no hit in the log yet" end
         function say.clear() term().Clear(); return dim("  clean. The log is still saved, the trash can deletes it") end
         say.cls = say.clear
         function say.copy() return e.copy() and "  copied" or "  your executor cannot copy text" end
@@ -13966,7 +14805,7 @@ do
                     if (y.f or 0) > 0 and not seen[y.f] then seen[y.f] = true; floors[#floors + 1] = y.f end
                 end
             end
-            if not who_ then return ("  nobody called %s is in this log. Lucky you"):format(esc(x)) end
+            if not who_ then return ("  nobody called %s is in any of your runs. Lucky you"):format(esc(x)) end
             table.sort(floors)
             return ("  %s hit you %s%s"):format(name(who_), times(hits), kills > 0 and " and got you " .. times(kills) or "") .. (#floors > 0 and "\n  on floor " .. table.concat(floors, ", ") or "")
         end
@@ -13999,7 +14838,7 @@ do
             end },
             { { "how are you", "how r u", "how are u", "hows it going", "how is it going", "how do you feel", "whats up", "sup", "wassup", "hru", "you good", "how you doing" }, function() return ask(esc(upper(make({ "feeling {mood}", "{number} out of 10, thanks to {food}", "a bit {adj}, but fine", "great, I was just {chore}" }))) .. ". And you?", mood) end },
             { { "how do i survive", "how to survive", "how do i not die", "how to not die", "how do i get better", "how to get better", "any tips", "give me tips", "help me survive" }, function() return say.advice() .. "\n  " .. dim("based on your own log, not on wisdom") end },
-            { { "why do i get hit", "why do i die", "why did i die", "why was i hit", "what am i doing wrong" }, function() local x = latest("death") or latest("hit"); return x and "  The last time:\n  " .. rich(x) .. "\n  " .. dim("advice looks at all of them") or "  You didn't, at least not in this log." end },
+            { { "why do i get hit", "why do i die", "why did i die", "why was i hit", "what am i doing wrong" }, function() local x = latest("death") or latest("hit"); return x and "  The last time:\n  " .. rich(x) .. "\n  " .. dim("advice looks at all of them") or "  You didn't, at least not in all your runs." end },
             { { "what should i do", "what do i do", "what now", "what next" }, function()
                 if panic() then return "  Get to the elevator! Now! Talk later!" end
                 local d, a = machines()
@@ -14040,7 +14879,7 @@ do
             { { "good job", "well done", "youre the best", "you are the best", "youre awesome", "you are awesome", "youre cool", "you are cool", "good bot", "so good", "so cool", "love this", "nice", "amazing", "awesome", "cool" }, R({ "thank you! I practiced in {place}.", "you're pretty {adj} yourself.", "stop, or I'll start {does}.", "I'm telling {toon} you said that.", "aw. Have {number} {many}." }) },
             { { "thanks", "thank you", "ty", "thx", "tysm", "thank u" }, R({ "anytime", "anytime. That will be one {thing}.", "no problem, I was only {chore}.", "you're welcome, {adj} friend." }) },
             { { "sorry", "my bad" }, R({ "all forgiven.", "no worries, the {animal} did worse.", "it's fine. Bring {food} next time." }) },
-            { { "i died", "i keep dying", "died again", "got hit", "keep getting hit", "killed me" }, function() local w, n = worst(); return w and n >= 2 and ("  Your main problem is %s, %s in this log. Try %s, it tells you on which floors."):format(name(w), times(n), cmd("who " .. esc(w:lower()))) or "  It happens to the best. The log above says why, line by line." end },
+            { { "i died", "i keep dying", "died again", "got hit", "keep getting hit", "killed me" }, function() local w, n = worst(); return w and n >= 2 and ("  Your main problem is %s, %s in all your runs. Try %s, it tells you on which floors."):format(name(w), times(n), cmd("who " .. esc(w:lower()))) or "  It happens to the best. The log above says why, line by line." end },
             { { "what floor", "which floor", "what twisteds", "which twisteds", "whats on this floor", "how many machines", "machines left" }, function() return say.floor() end },
             { { "best run", "my record", "highest floor", "deepest" }, function() return say.best() end },
             { { "what time", "the time" }, function() return say.time() end },
@@ -14189,7 +15028,6 @@ function S.termMore(c)
     local function row(k, v) return "  " .. dim(("%-10s"):format(k)) .. v end
     local function bar(v, most, w) return ("█"):rep(math.max(1, math.floor(v / math.max(most, 1) * (w or 16) + 0.5))) end
     local function numbers() local ok, x = pcall(function() return M.numbers() end); return ok and x or { floors = 0 } end
-    local function newest(kind, n) local l = {}; for i = #log, 1, -1 do if log[i].k == kind then table.insert(l, 1, log[i]); if #l >= n then break end end end return l end
     local function nothing(x) return "  " .. x .. " " .. dim(choose({ "Good for you.", "Let's keep it that way.", "Clean.", "Nice and empty." })) end
 
     local function floorTime() return M.floorT and floorNow() > 0 and os.clock() - M.floorT or nil end
@@ -14264,7 +15102,7 @@ function S.termMore(c)
         if fact then l[#l + 1] = "  " .. esc(upper(fact)) .. "." end
         if see then l[#l + 1] = ("  Notices you within %d studs, even without looking."):format(see) end
         local h, k = record(n)
-        l[#l + 1] = h + k == 0 and "  Never got you in this log." or ("  In this log: %s%s."):format(count(h, "hit"), k > 0 and " and " .. count(k, "death") or "")
+        l[#l + 1] = h + k == 0 and "  Never got you in all your runs." or ("  In all your runs: %s%s."):format(count(h, "hit"), k > 0 and " and " .. count(k, "death") or "")
         if #l == 2 and not fact and not see then l[#l + 1] = "  " .. dim("I don't know more than that. I only say what I can read in the game.") end
         return table.concat(l, "\n")
     end
@@ -14307,8 +15145,13 @@ function S.termMore(c)
     end
 
     local function show(kind, what, x, most)
-        local l = newest(kind, math.clamp(tonumber(x:match("%d+")) or most, 1, 20))
-        if #l == 0 then return nothing("No " .. what .. " in this log.") end
+        local all = x:find("all", 1, true) ~= nil
+        local l, max = {}, math.clamp(tonumber(x:match("%d+")) or most, 1, 20)
+        for i = #log, 1, -1 do
+            if log[i].k == "run" and not all or #l >= max then break end
+            if log[i].k == kind then table.insert(l, 1, log[i]) end
+        end
+        if #l == 0 then return all and nothing("No " .. what .. " in all your runs.") or "  No " .. what .. " in this run. " .. dim(what .. " all looks at the older ones too") end
         for i, y in ipairs(l) do l[i] = "  " .. c.rich(y) end
         return table.concat(l, "\n")
     end
@@ -14319,7 +15162,7 @@ function S.termMore(c)
         local by, l = {}, {}
         for _, y in ipairs(log) do if y.k == "hit" then local n = y.who or "unseen"; by[n] = (by[n] or 0) + 1 end end
         for n, v in pairs(by) do l[#l + 1] = { n, v } end
-        if #l == 0 then return nothing("Nobody has hit you in this log.") end
+        if #l == 0 then return nothing("Nobody has hit you in all your runs.") end
         table.sort(l, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
         local most = l[1][2]
         for i, r in ipairs(l) do l[i] = "  " .. tint(r[1] == "unseen" and COL.dim or c.colorOf(r[1]), esc(("%-14s"):format(r[1]:sub(1, 13))) .. bar(r[2], most)) .. " " .. r[2] end
@@ -14334,7 +15177,7 @@ function S.termMore(c)
                 last, most = math.max(last, g), math.max(most, by[g])
             end
         end
-        if most == 0 then return nothing("No hits on any floor in this log.") end
+        if most == 0 then return nothing("No hits on any floor in all your runs.") end
         local l = { "  " .. dim("where you get hit") }
         for g = 0, math.min(last, 14) do l[#l + 1] = "  " .. dim(("%-10s"):format(("%d to %d"):format(g * 5 + 1, g * 5 + 5))) .. (by[g] and tint(COL.hit, bar(by[g], most)) .. " " .. by[g] or dim("none")) end
         return table.concat(l, "\n")
@@ -14370,7 +15213,7 @@ function S.termMore(c)
                 if #l < 5 then table.insert(l, 1, "  " .. c.rich(log[i])) end
             end
         end
-        if n == 0 then return ("  \"%s\" is nowhere in this log. %s"):format(esc(x), dim("Looking for a setting? search " .. esc(x))) end
+        if n == 0 then return ("  \"%s\" is nowhere in your runs. %s"):format(esc(x), dim("Looking for a setting? search " .. esc(x))) end
         return table.concat(l, "\n") .. "\n  " .. dim(count(n, "entry", "entries") .. " with that" .. (n > 5 and ", these are the newest" or ""))
     end
     local WHY = {
@@ -14397,8 +15240,8 @@ function S.termMore(c)
     end
     function say.advice()
         local l, n = reasons()
-        if n == 0 then return nothing("No hits with a story in this log, so nothing to complain about.") end
-        if #l == 0 then return "  " .. count(n, "hit") .. " in this log, but I see no pattern yet." end
+        if n == 0 then return nothing("No hits with a story in all your runs, so nothing to complain about.") end
+        if #l == 0 then return "  " .. count(n, "hit") .. " in all your runs, but I see no pattern yet." end
         for i, x in ipairs(l) do l[i] = ("  %s %s\n  %s"):format(tint(COL.note, ("%d of %d hits:"):format(x[1], n)), x[2][2], tint(COL.dim, x[2][3])) end
         return table.concat(l, "\n", 1, math.min(#l, 3))
     end
@@ -14814,9 +15657,9 @@ function S.termMore(c)
         { "Your run", "activity", { { "status", "Everything about right now: floor, hearts, Twisteds, farm" }, { "floor", "This floor: machines and Twisteds" }, { "twisteds", "Who is here, how far they see and how often they hit you" }, { "near", "Who is close, how many studs, and who is after you" },
             { "about ...", "What I know about one Twisted", "about vee" }, { "hearts", "Your hearts" }, { "stamina", "Your stamina" }, { "items", "What you carry" }, { "team", "Everybody here and their hearts" }, { "pace", "Floors an hour and time for one floor" },
             { "eta ...", "When you will reach a floor", "eta 30" }, { "goal ...", "Pick a floor, I tell you when you are there", "goal 30" }, { "streak", "How long you have not been hit" }, { "session", "How long the hub has been open" } } },
-        { "Your log", "history", { { "report", "The most important things in one look" }, { "advice", "Why you get hit, and what helps" }, { "stats", "Hits, heals and deaths" }, { "last", "The last hit once more" }, { "hits ...", "The newest hits", "hits 5" }, { "deaths", "Your newest deaths, with the story" },
-            { "heals", "Your newest heals" }, { "top", "Who hit you the most, as bars" }, { "floors", "On which floors you get hit" }, { "who ...", "Everything one Twisted did to you", "who vee" }, { "find ...", "Looks for a word in the log", "find hiding" }, { "runs", "Your last runs" },
-            { "compare", "The newest run against the one before" }, { "best", "Your deepest run" }, { "quiet", "The line after every floor on or off" }, { "copy", "Copies the log" }, { "clear", "Empties the screen, the log stays" } } },
+        { "Your log", "history", { { "report", "The most important things in one look" }, { "advice", "Why you get hit, and what helps" }, { "stats", "Hits, heals and deaths" }, { "last", "The last hit once more" }, { "hits ...", "The newest hits of this run, hits all for every run", "hits 5" }, { "deaths", "Your newest deaths, with the story" },
+            { "heals", "Your newest heals in this run" }, { "top", "Who hit you the most in all your runs" }, { "floors", "On which floors you get hit" }, { "who ...", "Everything one Twisted did to you", "who vee" }, { "find ...", "Looks for a word in the log", "find hiding" }, { "runs", "Your last runs" },
+            { "compare", "The newest run against the one before" }, { "best", "Your deepest run" }, { "quiet", "The line after every floor on or off" }, { "copy", "Copies the run on the screen" }, { "clear", "Empties the screen, the log stays" } } },
         { "The hub", "sliders-horizontal", { { "on ...", "Switches a feature on", "on auto hide" }, { "off ...", "Switches a feature off", "off auto hide" }, { "undo", "Takes the last switch back" }, { "features", "Everything that is on right now" }, { "search ...", "Finds a setting", "search esp" },
             { "explain ...", "What a setting does", "explain auto hide" }, { "go ...", "Opens the menu right at a setting", "go auto hide" }, { "is ...", "Is something on?", "is auto hide on" }, { "set ...", "Moves a slider", "set transparency 20" }, { "open ...", "Opens a page of the hub", "open settings" },
             { "farm", "What the autofarm is doing" }, { "habits", "How well I know the ways of every Twisted" }, { "configs", "Opens your configs" }, { "color ...", "The color of the hub", "color ice" }, { "background ...", "The background of the hub", "background navy" }, { "fps", "Measures your FPS" }, { "ping", "Measures your ping" }, { "hide", "Hides the hub" } } },
@@ -14925,6 +15768,7 @@ end
         return "#" .. Color3.fromHSV(h / 360, 0.5, 1):ToHex()
     end
     local function nice(raw) return (raw:gsub("Monster", ""):gsub("^Twisted", ""):gsub("(%l)(%u)", "%1 %2")) end
+    local function upper1(x) return (x:gsub("^%l", string.upper)) end
     local function esc(x) return (tostring(x):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
     local function tint(c, x) return ('<font color="%s">%s</font>'):format(c, x) end
 
@@ -14950,10 +15794,51 @@ end
         if e.k == "heal" then return head .. tint(COL.heal, "HEAL  ") .. tint(COL.dim, ("+%d heart%s, %d now"):format(e.n, e.n == 1 and "" or "s", e.left)) .. story(e) end
         return tint(COL.time, e.t) .. "  " .. tint(COL.floor, "-- new run --")
     end
+    local view = nil
+    local function runs()
+        local all, cur = {}, nil
+        for _, e in ipairs(log) do
+            if e.k == "run" or not cur then
+                cur = { mark = e.k == "run" and e or nil, list = {} }
+                cur.key = (cur.mark and tostring(e.id) or "first") .. " " .. tostring(e.t)
+                table.insert(all, 1, cur)
+            end
+            if e.k ~= "run" then table.insert(cur.list, e) end
+        end
+        return all
+    end
+    local function when(r)
+        local e = r.mark or r.list[1] or {}
+        local at = type(e.at) == "number" and e.at > 86400 and e.at or nil
+        if not at then return (tostring(e.t or "?"):sub(1, 5)) end
+        local day, clock = os.date("%d %b", at), os.date("%H:%M", at)
+        return (day == os.date("%d %b") and "Today " or day == os.date("%d %b", os.time() - 86400) and "Yesterday " or day .. " ") .. clock
+    end
+    local function tell(r)
+        local x = { key = r.key, when = when(r), hits = 0, deaths = 0, floor = r.mark and tonumber(r.mark.top) or 0 }
+        local by = {}
+        for _, e in ipairs(r.list) do
+            x.floor = math.max(x.floor, tonumber(e.f) or 0)
+            if e.k == "hit" then
+                x.hits += 1
+                if e.who then by[e.who] = (by[e.who] or 0) + 1; if not x.who or by[e.who] > by[x.who] then x.who = e.who end end
+            elseif e.k == "death" then x.deaths += 1 end
+        end
+        x.color = x.who and colorOf(x.who) or nil
+        return x
+    end
+    local function shown(all)
+        all = all or runs()
+        for _, r in ipairs(all) do if r.key == view then return r end end
+        view = nil
+        return all[1] or { key = "", list = {} }
+    end
     local function plain(e) return (rich(e):gsub("<[^>]+>", ""):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")) end
     local function summary()
         local hits, deaths, by, order = 0, 0, {}, {}
-        for _, e in ipairs(log) do
+        local all = runs()
+        local now = shown(all)
+        for _, e in ipairs(now.list) do
             if e.k == "hit" then
                 hits += 1
                 local n = e.who or "unseen"
@@ -14968,26 +15853,87 @@ end
         local rows = {}
         for i = 1, math.min(#order, 8) do rows[i] = { order[i], order[i] == "unseen" and COL.dim or colorOf(order[i]), by[order[i]] } end
         term.Board(rows)
+        local list = {}
+        for i, r in ipairs(all) do list[i] = tell(r) end
+        term.Tabs(list, now.key)
+    end
+    local function put(e, nth, fresh)
+        local facts = {}
+        for _, l in ipairs(type(e.d) == "table" and e.d or {}) do facts[#facts + 1] = { tostring(l[1]), tostring(l[2]), COL[l[1]] or COL.dim } end
+        if #facts == 0 and e.why then facts[1] = { "note", tostring(e.why), COL.note } end
+        term.Entry({ kind = e.k, nth = nth, who = e.who or upper1(e.what or "something unseen"), color = e.who and colorOf(e.who) or COL.dim, unsure = e.who ~= nil and e.sure == false,
+            n = tonumber(e.n) or 1, left = tonumber(e.left), max = tonumber(e.max), floor = tonumber(e.f) or 0, time = tostring(e.t or ""):sub(1, 5), facts = facts }, fresh)
+    end
+    local function show(fresh)
+        term.Clear()
+        local all = runs()
+        local r = shown(all)
+        local mine, x = r == all[1], tell(r)
+        term.Print(tint(COL.floor, mine and "This run, since " .. x.when:gsub("^Today ", "") or "Run from " .. x.when .. (x.floor > 0 and ", up to floor " .. x.floor or "")))
+        local n = 0
+        for i, e in ipairs(r.list) do if e.k == "hit" then n += 1 end; put(e, n, fresh and i == #r.list) end
+        if #r.list == 0 then term.Print(tint(COL.dim, mine and "No hits in this run yet." or "Nobody hit you in this run.")) end
+        summary()
     end
     local function save() pcall(function() writefile(FILE, Http:JSONEncode(log)) end) end
     local talk = {}
     local function copyLog()
         local l = {}
-        for _, e in ipairs(log) do l[#l + 1] = plain(e) end
+        local r = shown()
+        l[1] = "Run from " .. when(r)
+        for _, e in ipairs(r.list) do l[#l + 1] = plain(e) end
         local ok = pcall(function() (setclipboard or toclipboard)(table.concat(l, "\n")) end)
-        ui.Notify(ok and "Log copied." or "Your executor cannot copy text.", not ok)
+        ui.Notify(ok and "This run's log is copied." or "Your executor cannot copy text.", not ok)
         return ok
     end
-    term = Scrap.Terminal({ Parent = Win:Wide(ui.win.Tabs[3]), Title = "hits.log", Height = 400,
+    term = Scrap.Terminal({ Parent = Win:Wide(ui.win.Tabs[3]), Title = "hits.log", Height = 470,
         Hello = function() return talk.hello() end, Quip = function() return talk.quip() end, Below = function() return talk.below() end, OnFace = function() return talk.face() end, OnCommand = function(x) return talk.run(x) end, Commands = function() return talk.commands end, Hint = function(x) return talk.hint(x) end,
-        OnClear = function() table.clear(log); term.Clear(); summary(); save() end,
+        OnRun = function(key) view = key; show() end,
+        OnForget = function()
+            local r = runs()[1]
+            table.clear(log)
+            if r then if r.mark then log[1] = r.mark end; for _, e in ipairs(r.list) do log[#log + 1] = e end end
+            view = nil; show(); save()
+        end,
+        OnClear = function()
+            local all = runs()
+            local gone = shown(all)
+            table.clear(log)
+            for i = #all, 1, -1 do
+                local r = all[i]
+                if r.mark and (r ~= gone or i == 1) then log[#log + 1] = r.mark end
+                if r ~= gone then for _, e in ipairs(r.list) do log[#log + 1] = e end end
+            end
+            view = nil; show(); save()
+        end,
         OnCopy = copyLog })
     local function floorNow() local i = _q.FindFirstChild(workspace, "Info"); local f = i and _q.FindFirstChild(i, "Floor"); return f and f.Value or 0 end
     local function add(e)
         e.t, e.f = e.t or os.date("%H:%M:%S"), e.f or floorNow()
+        local here = shown()
+        local all = runs()
+        local now = view == nil or all[1] ~= nil and here.key == all[1].key
         log[#log + 1] = e
-        while #log > 150 do table.remove(log, 1) end
-        term.Add(rich(e), e.k); summary(); save()
+        local marks = 0
+        for _, x in ipairs(log) do if x.k == "run" then marks += 1 end end
+        while #log > 1 and (marks > 25 or #log > 400) do
+            local at = nil
+            for i = 2, #log do if log[i].k == "run" then at = i; break end end
+            if not at then table.remove(log, log[1].k == "run" and 2 or 1) continue end
+            if log[1].k == "run" then marks -= 1 end
+            for _ = 1, at - 1 do table.remove(log, 1) end
+        end
+        if e.k == "run" then view = nil; show()
+        else
+            if now then
+                local n = 0
+                for _, x in ipairs(runs()[1].list) do if x.k == "hit" then n += 1 end end
+                if #runs()[1].list == 1 then show(true) else put(e, n, true) end
+            end
+            term.React(e.k)
+            summary()
+        end
+        save()
         if talk.react then talk.react(e) end
     end
     S.hitLog = { add = add, list = log }
@@ -15048,10 +15994,10 @@ end
     S.termTalk({ hub = hub, plain = plain, talk = talk, log = log, COL = COL, tint = tint, esc = esc, colorOf = colorOf, floorNow = floorNow, thisRun = thisRun, rich = rich, plr = plr, copy = copyLog, term = function() return term end })
     talk.ready()
     local run = tostring(_q.GetAttribute(plr, "CurrentMatchID") or _q.GetAttribute(plr, "MatchStartTime") or game.JobId)
-    local lastRun
-    for _, e in ipairs(log) do if e.k == "run" then lastRun = e.id end; term.Add(rich(e)) end
-    if lastRun ~= run then add({ k = "run", id = run }) end
-    summary()
+    local mark
+    for _, e in ipairs(log) do if e.k == "run" then mark = e end end
+    if mark and (mark.id == run or mark.job ~= nil and mark.job ~= "" and mark.job == game.JobId) then show()
+    else mark = { k = "run", id = run, job = game.JobId, at = os.time() }; add(mark) end
 
     local near = {}
     regSpawn(function()
@@ -15126,7 +16072,7 @@ end
                     c.since = h.at and os.time() - h.at or nil
                     d = S.monitor.story(S.monitor.ring, n, c)
                 end)
-                add({ k = "hit", who = n, sure = sure, n = lost, left = math.max(0, math.floor(v + 0.5)), why = why, d = d, at = os.time() })
+                add({ k = "hit", who = n, sure = sure, max = math.floor(hum.MaxHealth + 0.5), n = lost, left = math.max(0, math.floor(v + 0.5)), why = why, d = d, at = os.time() })
                 if S.monitor then S.monitor.keepRun(floorNow(), S.autoEnabled == true, nil, 1) end
                 if v <= 0 then died() end
             elseif d0 >= 0.5 and v > 0 then
@@ -15137,7 +16083,7 @@ end
                     if v >= hum.MaxHealth - 0.1 then d[#d + 1] = { "note", "back to full health" } elseif v - d0 < 1.5 then d[#d + 1] = { "note", "no longer on your last heart" } end
                     if h.at then local s = os.time() - h.at; d[#d + 1] = { "note", s >= 120 and ("%d minutes after the last hit"):format(math.floor(s / 60)) or ("%d s after the last hit"):format(s) } end
                 end)
-                add({ k = "heal", n = math.floor(d0 + 0.5), left = math.floor(v + 0.5), d = d })
+                add({ k = "heal", max = math.floor(hum.MaxHealth + 0.5), n = math.floor(d0 + 0.5), left = math.floor(v + 0.5), d = d })
             end
         end)
         hum.Died:Connect(function() task.wait(0.3); if ScreenGui.Parent then died() end end)
@@ -15147,6 +16093,7 @@ end
             local hum = plr.Character and _q.FindFirstChildOfClass(plr.Character, "Humanoid")
             if hum and hum ~= bound and hum.Health > 0 then bind(hum) end
             local f = floorNow()
+            if f > (tonumber(mark.top) or 0) and f < 10000 then mark.top = f; summary(); save() end
             term.Prompt(f > 0 and "floor-" .. f or "hub")
             term.Title(S.autoEnabled and "hits.log (farming)" or "hits.log")
             pcall(talk.tick)
