@@ -926,25 +926,25 @@ end
 local function threadAlive(th) return coroutine.status(th) ~= "dead" end
 local function connAlive(c) return c.Connected ~= false end
 local room = { conns = 128, threads = 128 }
-function _G.TrackThread(th)
+function _G.holdTask(th)
     if not threadAlive(th) then return end
     local list = _G.Threads
     list[#list + 1] = th
     if #list >= room.threads then room.threads = tidy(list, threadAlive) end
 end
-function _G.TrackConn(c)
+function _G.holdLink(c)
     local list = _G.Connections
     list[#list + 1] = c
     if #list >= room.conns then room.conns = tidy(list, connAlive) end
 end
 local function spawn(fn, ...)
     local th = task.spawn(fn, ...)
-    _G.TrackThread(th)
+    _G.holdTask(th)
     return th
 end
 local function on(signal, fn)
     local c = signal:Connect(fn)
-    _G.TrackConn(c)
+    _G.holdLink(c)
     return c
 end
 
@@ -971,21 +971,21 @@ end
 F.gfv = function() return info("FloorActive") end
 F.ifa = function() return flag("FloorActive") end
 F.icv = function() return flag("CardVoting") end
-F.idso = function() return flag("DandyStoreOpen") end
+F.isStoreOpen = function() return flag("DandyStoreOpen") end
 F.gsp = function() return number(info("PlayerStats", me.Name, "SurvivalPoints")) or 0 end
 F.gtc = function()
     local stats = info("PlayerStats", me.Name)
     return stats and number(_q.FindFirstChild(stats, "Tapes") or _q.FindFirstChild(stats, "SurvivalPoints")) or 0
 end
-function S.isMe(x)
+function S.isLocalPerson(x)
     if x == nil then return false end
     if x == me then return true end
     return typeof(x) == "Instance" and (x == me.Character or (_q.IsA(x, "Model") and x.Name == me.Name))
 end
 local function spaced(name) return (tostring(name):gsub("(%u)", " %1"):match("^%s*(.-)%s*$")) end
 S.cardTierLabel = spaced
-function S.cardDisplayName(name) return S.cardDisplayLower[tostring(name):lower()] or spaced(name) end
-function S.itemDisplayName(name) name = tostring(name); return S.itemDisplayLower[name:lower()] or name end
+function S.toonCardTitle(name) return S.cardDisplayLower[tostring(name):lower()] or spaced(name) end
+function S.itemTitle(name) name = tostring(name); return S.itemDisplayLower[name:lower()] or name end
 F.cn = function(name)
     if name == "SproutMonster" then return "Sprout" elseif name == "SproutTendril" then return "Tendril" end
     for _, word in ipairs({ "Monster", "Sprout", "Tendril", "Model", "Grab" }) do name = name:gsub(word, "") end
@@ -999,7 +999,7 @@ F.ps = function(id)
     game:GetService("Debris"):AddItem(s, 3)
 end
 
-function _G.EffToon(name)
+function _G.countingToon(name)
     name = name or me.Name
     local picked, inRun = info("PickedCharacters", name), path(workspace, _G.IGP, name)
     local real = picked and _q.IsA(picked, "StringValue") and picked.Value or ""
@@ -1013,7 +1013,7 @@ function _G.EffToon(name)
     return worn and mask or real, real, _q.GetAttribute(inRun, "MaskRevealPending") == true
 end
 local function eclipseChanged()
-    local ok, _, real = pcall(_G.EffToon)
+    local ok, _, real = pcall(_G.countingToon)
     if not ok or real ~= "Eclipse" then return false end
     local ch, hum = body()
     for _, at in pairs({ ch, mine(), hum, ch and _q.FindFirstChild(ch, "Stats") }) do
@@ -1023,7 +1023,7 @@ local function eclipseChanged()
     end
     return false
 end
-function _G.MoveAnimName(ch, running)
+function _G.walkMotionName(ch, running)
     local plain = running and "Run" or "Walk"
     if not eclipseChanged() then return plain end
     for _, step in ipairs({ plain, "Walk" }) do
@@ -1050,7 +1050,7 @@ local function core(m, anyPart)
     return m.PrimaryPart or _q.FindFirstChild(m, "HumanoidRootPart") or (anyPart and _q.FindFirstChildWhichIsA(m, "BasePart", true)) or nil
 end
 local QUIET = { TwistedDessa = true, DessaMonster = true, TwistedDioda = true, DiodaMonster = true }
-F.iumo = function(m)
+F.isUnknownTwisted = function(m)
     if not (m and _q.IsA(m, "Model")) or P.mons[m.Name] or P.TSet[m.Name] then return false end
     if not (_q.FindFirstChild(m, "HumanoidRootPart") or _q.FindFirstChildOfClass(m, "Humanoid")) then return false end
     return Plrs:GetPlayerFromCharacter(m) == nil
@@ -1066,7 +1066,7 @@ local function twisteds()
     inRooms("Monsters", function(m)
         if not _q.IsA(m, "Model") or P.TSet[m.Name] then return end
         local cfg = P.mons[m.Name]
-        if not cfg and (QUIET[m.Name] or not F.iumo(m)) then return end
+        if not cfg and (QUIET[m.Name] or not F.isUnknownTwisted(m)) then return end
         local at = core(m, not cfg)
         if at then crowd[#crowd + 1] = { m = m, cfg = cfg, at = at } end
     end)
@@ -1079,19 +1079,19 @@ _G.RZ = RZ
 for name, cfg in pairs(P.mons) do if not cfg.isGrab then RZ.rarity[name] = cfg.espCategory end end
 RZ.rarity.TwistedDessa, RZ.rarity.TwistedDioda = "lethal", "lethal"
 local function awake(m) return m.Parent ~= nil and _q.GetAttribute(m, "Awake") == true end
-function RZ.razzleThreat(m)
+function RZ.dangerFromRazzle(m)
     if not (m and m.Parent) then return false end
     RZ.razzle[m] = true
     for one in pairs(RZ.razzle) do if awake(one) then return true end end
     return false
 end
 local rodgerHot = setmetatable({}, { __mode = "k" })
-function RZ.rodgerThreat(m)
+function RZ.dangerFromRodger(m)
     if not (m and m.Parent) then return false end
     if _q.GetAttribute(m, "Attacking") == true or _q.GetAttribute(m, "Chasing") == true then rodgerHot[m] = os.clock() end
     return os.clock() - (rodgerHot[m] or -100) < 8
 end
-function RZ.waxwellThreat(m)
+function RZ.dangerFromWaxwell(m)
     if not (m and m.Parent) then return false end
     RZ.waxwell[m] = true
     local v = _q.FindFirstChild(m, "ChaseValue", true)
@@ -1101,13 +1101,13 @@ function RZ.waxwellThreat(m)
     if typeof(whom) ~= "Instance" then return tostring(whom) == me.Name end
     return whom == me or whom == me.Character or (me.Character ~= nil and _q.IsDescendantOf(whom, me.Character))
 end
-function RZ.waxwellChasingMe()
-    for m in pairs(RZ.waxwell) do if RZ.waxwellThreat(m) then return true end end
+function RZ.waxwellIsAfterMe()
+    for m in pairs(RZ.waxwell) do if RZ.dangerFromWaxwell(m) then return true end end
     return false
 end
 function RZ.ignored(m, cfg)
-    if m.Name == "RazzleDazzleMonster" then return not RZ.razzleThreat(m) end
-    if m.Name == "RodgerMonster" then return not RZ.rodgerThreat(m) end
+    if m.Name == "RazzleDazzleMonster" then return not RZ.dangerFromRazzle(m) end
+    if m.Name == "RodgerMonster" then return not RZ.dangerFromRodger(m) end
     return cfg.farmIgnore
 end
 
@@ -1122,7 +1122,7 @@ local function nearTendrils(pos, r, fn)
     return false
 end
 local function harmful(e) return e.cfg == nil or not (e.cfg.isGrab or RZ.ignored(e.m, e.cfg)) end
-F.imnp = function(pos, r)
+F.twistedCloseTo = function(pos, r)
     for _, e in ipairs(twisteds()) do
         if e.cfg and e.m.Parent and harmful(e) and (pos - e.at.Position).Magnitude <= (e.cfg.detRadius or r) then return true end
     end
@@ -1169,13 +1169,13 @@ F.fsm = function(root)
     end
     return best
 end
-F.atkNearPoint = function(pos)
+F.attackAtSpot = function(pos)
     local AD = S.AD
     if not (AD and AD.parts and AD.clearance) then return false end
     local ok, parts = pcall(AD.parts)
     return ok and #parts > 0 and AD.clearance(pos, parts) < S.ATK_ARRIVE_CLEAR
 end
-S.atkNearPoint = F.atkNearPoint
+S.attackAtSpot = F.attackAtSpot
 
 local hunters = { Dessa = {}, Dioda = {} }
 Core.World.watch("dessa and dioda", { names = QUIET, class = "Model" }, function(m) hunters[m.Name:find("Dessa") and "Dessa" or "Dioda"][m] = true end, true)
@@ -1185,7 +1185,7 @@ local function pickedUs(who)
         local s = _q.GetAttribute(m, who .. "Subject")
         if s ~= nil and (s == me.Name or s == me.DisplayName or tostring(s) == tostring(me.UserId)) then return true end
         local v = who == "Dioda" and _q.FindFirstChild(m, "ChasingValue")
-        if v and _q.IsA(v, "ObjectValue") and v.Value and (S.isMe(v.Value) or v.Value.Name == me.Name) then return true end
+        if v and _q.IsA(v, "ObjectValue") and v.Value and (S.isLocalPerson(v.Value) or v.Value.Name == me.Name) then return true end
     end
     return false
 end
@@ -1229,14 +1229,14 @@ local function unpackGen(m, out)
     end
     if #out == before then out[#out + 1] = m end
 end
-function _G.FlatGens(list)
+function _G.flatMachines(list)
     local out = {}
     for _, m in ipairs(list) do
         if _q.IsA(m, "Model") and m.Name:find("^TrickOrTreatGen") then unpackGen(m, out) else out[#out + 1] = m end
     end
     return out
 end
-function _G.TotExtra(room, folder)
+function _G.moreTreatRooms(room, folder)
     local all, out = {}, {}
     for m in pairs(_G.TotSet) do
         if not m.Parent then _G.TotSet[m] = nil elseif m.Parent ~= folder and _q.IsDescendantOf(m, room) then all[#all + 1] = m end
@@ -1244,12 +1244,12 @@ function _G.TotExtra(room, folder)
     for _, m in ipairs(all) do unpackGen(m, out) end
     return out
 end
-F.gcrg = function()
+F.currentHall = function()
     local out = {}
     for _, r in ipairs(rooms()) do
         if _q.IsA(r, "Model") then
             local folder, had = _q.FindFirstChild(r, "Generators"), {}
-            for _, list in ipairs({ _G.FlatGens(folder and _q.GetChildren(folder) or {}), _G.TotExtra(r, folder) }) do
+            for _, list in ipairs({ _G.flatMachines(folder and _q.GetChildren(folder) or {}), _G.moreTreatRooms(r, folder) }) do
                 for _, m in ipairs(list) do
                     if not had[m] and isMachine(m) then had[m] = true; out[#out + 1] = { gen = m, roomModel = r, gensFolder = folder or m.Parent } end
                 end
@@ -1268,14 +1268,14 @@ F.fsg = function(gen)
     if stop then pcall(stop.FireServer, stop, "Stop") end
 end
 F.fsgcr = F.fsg
-F.FGPP2 = function(gen)
+F.pressMachineHandles = function(gen)
     local p = _q.FindFirstChild(gen, "Pipe", true)
     if p and _q.IsA(p, "BasePart") then return p end
     for _, d in ipairs(_q.GetDescendants(gen)) do if d.Name == "Pipe" and _q.IsA(d, "BasePart") then return d end end
     return nil
 end
 local WORK = { "decod", "extract", "repair" }
-F.IDec = function()
+F.amExtracting = function()
     local _, hum = body()
     if not hum then return false end
     if S.decodingActive then return true end
@@ -1289,13 +1289,13 @@ F.IDec = function()
     return false
 end
 local function treadmill(kind) return type(kind) == "string" and kind:match("^%s*(.-)%s*$") == "MovementTreadmill" end
-function S.playerOnTreadmill(gen)
+function S.someoneOnTreadmill(gen)
     if not (gen and gen.Parent) then return false end
     local stats, seat = _q.FindFirstChild(gen, "Stats"), nil
     local shared = stats ~= nil and _q.FindFirstChild(stats, "ActivePlayer2") ~= nil
     for i = 1, 8 do
         local v = not seat and stats and _q.FindFirstChild(stats, i == 1 and "ActivePlayer" or "ActivePlayer" .. i)
-        if v and S.isMe(v.Value) then seat = i end
+        if v and S.isLocalPerson(v.Value) then seat = i end
         if i > 1 and _q.GetAttribute(gen, "Prompt" .. i .. "MinigameType") ~= nil then shared = true end
     end
     local kinds = _q.GetAttribute(gen, "MinigameTypes")
@@ -1310,7 +1310,7 @@ function S.playerOnTreadmill(gen)
     for _, k in ipairs(kinds) do if treadmill(k) then return true end end
     return false
 end
-F.ssfl = function()
+F.beginStretchLoop = function()
     if S.stopFireActive or not S.fireStop then return end
     S.stopFireActive = true
     spawn(function()
@@ -1374,7 +1374,7 @@ F.gai = function()
         if MEDS[name] and bag.healingCount >= (C.maxHeals or 2) then return end
         if bag.isFull and not S.FULL_SLOT_OK[name] then return end
         local at = _q.IsA(item, "BasePart") and item or _q.FindFirstChildWhichIsA(item, "BasePart", true)
-        if at and F.imnp(at.Position, C.itemMonsterRadius) then return end
+        if at and F.twistedCloseTo(at.Position, C.itemMonsterRadius) then return end
         local list = name == "Pumpkin" and out or later
         list[#list + 1] = item
     end)
@@ -1384,7 +1384,7 @@ end
 local lifts, lift, liftSearch, pad = setmetatable({}, { __mode = "k" }), nil, 0, nil
 Core.World.watch("panic elevators", { names = { [C.modelName] = true }, class = "Model" }, function(m) lifts[m] = true end, true)
 local function liftBase(m)
-    if not m.Parent or (S.labElevBlocked and S.labElevBlocked(m)) then return nil end
+    if not m.Parent or (S.labLiftShut and S.labLiftShut(m)) then return nil end
     local base, here = _q.FindFirstChild(m, C.baseName), _q.FindFirstChild(workspace, C.targetFolder)
     if not (base and _q.IsA(base, "BasePart")) or (here and not _q.IsDescendantOf(m, here)) then return nil end
     if not _q.FindFirstChild(base, C.indicatorName) then
@@ -1399,7 +1399,7 @@ local function skyPad()
     if pad and pad.Parent then return pad end
     pad = _q.FindFirstChild(workspace, "smb_FakeElevEmergencyBase")
     if pad then return pad end
-    if #F.gcrg() == 0 then return nil end
+    if #F.currentHall() == 0 then return nil end
     local top, side = 0, 200
     for _, r in ipairs(rooms()) do
         if _q.IsA(r, "Model") then
@@ -1444,7 +1444,7 @@ F.ibb = function(base, pos)
     local at = base.CFrame:PointToObjectSpace(pos)
     return math.abs(at.X) <= base.Size.X / 2 - 1.2 and math.abs(at.Z) <= base.Size.Z / 2 - 1.2
 end
-F.fsbs = function(base, spots)
+F.seekHomeCorner = function(base, spots)
     if not (base and base.Parent) then return nil end
     local w, l = base.Size.X / 2 - 1.5, base.Size.Z / 2 - 1.5
     local up = Vector3.new(0, C.teleportHeight, 0)
@@ -1462,7 +1462,7 @@ F.fsbs = function(base, spots)
     return CFrame.new(best)
 end
 
-function S.tpSettle(root)
+function S.warpCalm(root)
     if not (root and root.Parent) then return end
     root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
     if not S.noclip then return end
@@ -1478,31 +1478,31 @@ function S.tpSettle(root)
         end
     end)
 end
-function S.icedRelay(root, pos)
-    if not (S.icedOver and S.icedHop and root and root.Parent and pos and S.icedOver()) then return false end
+function S.crossIceInSteps(root, pos)
+    if not (S.floorIsFrozen and S.hopOverIce and root and root.Parent and pos and S.floorIsFrozen()) then return false end
     if (root.Position - pos).Magnitude <= S.ICED_RELAY_MIN then return false end
-    local base = S.emergencyBasePart()
-    if not base or S.onPanicHidePart({ Position = pos }, base) then return false end
+    local base = S.backupFloorPart()
+    if not base or S.standsOnPanicSpot({ Position = pos }, base) then return false end
     while S.icedHopBusy do task.wait() end
-    return S.icedHop(root)
+    return S.hopOverIce(root)
 end
 local function hideDone()
-    while S.shActive and not S.shTeleporting and not (S.tenPrioNow and S.tenPrioNow()) do
+    while S.shActive and not S.shTeleporting and not (S.tendrilComesFirst and S.tendrilComesFirst()) do
         if tick() > (S.shMaxUntil or 0) + 20 then
             for _ = 1, 2 do
-                if S.shActive and S.safeHideExit then S.shExiting = false; pcall(S.safeHideExit, true) end
+                if S.shActive and S.comeOutOfHiding then S.shExiting = false; pcall(S.comeOutOfHiding, true) end
             end
             return
         end
         task.wait(0.05)
     end
 end
-F.TpTo = function(root, cf)
+F.warpTo = function(root, cf)
     hideDone()
-    S.icedRelay(root, cf.Position)
+    S.crossIceInSteps(root, cf.Position)
     S.tpHoldId = (S.tpHoldId or 0) + 1
     root.CFrame = cf
-    S.tpSettle(root)
+    S.warpCalm(root)
     return true
 end
 
@@ -1510,7 +1510,7 @@ local nc = { enabled = false, pickupOwned = false }
 P.nc = nc
 local solid = setmetatable({}, { __mode = "k" })
 local parts, partsOf, partsAt = {}, nil, 0
-function S.NoclipLocked()
+function S.ghostWalkLocked()
     return not P.isR and (S.autoEnabled == true or S.autoGigiClaw == true or S.shActive == true or S.shFleeing == true or S.encounterActive == true)
 end
 F.nCBypass = function(a1)
@@ -1532,7 +1532,7 @@ F.nCRestore = function()
     table.clear(solid)
 end
 F.NTg = function(wanted)
-    wanted = not P.isR and (wanted == true or S.NoclipLocked())
+    wanted = not P.isR and (wanted == true or S.ghostWalkLocked())
     nc.enabled, nc.pickupOwned, S.noclip = wanted, false, wanted
     if not wanted then F.nCRestore() elseif me.Character then task.spawn(pcall, F.nCBypass, me.Character) end
 end
@@ -1542,7 +1542,7 @@ on(Run.Stepped, function()
         return
     end
     if not nc.enabled then
-        if not S.NoclipLocked() then return end
+        if not S.ghostWalkLocked() then return end
         nc.enabled, S.noclip = true, true
     end
     local ch = me.Character
@@ -1621,7 +1621,7 @@ end)
 
 local walk = { ours = nil, game = 16 }
 local steady
-F.swsl = function()
+F.beginPaceLoop = function()
     if steady then steady:Disconnect() end
     steady = Run.Heartbeat:Connect(function()
         if S.loopMaxSpeed and S.loopMaxStep and S.loopMaxStep() then return end
@@ -1629,9 +1629,9 @@ F.swsl = function()
         local _, hum = body()
         if hum then hum.WalkSpeed = S.walkspeedValue + (S.extraSpeedEnabled and tonumber(S.extraSpeedValue) or 0) end
     end)
-    _G.TrackConn(steady)
+    _G.holdLink(steady)
 end
-F.swsl()
+F.beginPaceLoop()
 
 local spr = S.spr
 local shown, server
@@ -1641,7 +1641,7 @@ F.gcs = function()
     local s = stats()
     return s and number(_q.FindFirstChild(s, "CurrentStamina")) or math.huge
 end
-F.FSprt = function(run)
+F.dashStraight = function(run)
     local e = event("SprintEvent")
     if e then pcall(e.FireServer, e, run) end
     S.isSprinting = run
@@ -1679,9 +1679,9 @@ local function sprintFlags(want)
     end
 end
 local function sprintHook()
-    if not (_G.NCEnsure and _G.NCEnsure()) then spr.hookOk = false; return false end
+    if not (_G.ghostWalkOn and _G.ghostWalkOn()) then spr.hookOk = false; return false end
     spr.hookOk = true
-    _G.NCSet("sprint", function(remote, method, run, seq)
+    _G.setGhostWalk("sprint", function(remote, method, run, seq)
         if not spr.on or spr.pass or method ~= "FireServer" or type(run) ~= "boolean" or typeof(remote) ~= "Instance" or remote.Name ~= "SprintEvent" then return false end
         spr.fake = run
         if type(seq) == "number" then task.defer(answer, seq) end
@@ -1689,7 +1689,7 @@ local function sprintHook()
     end)
     return true
 end
-function S.infSprintApply(wanted, quiet)
+function S.setEndlessSprint(wanted, quiet)
     if not wanted then
         local was = spr.on and spr.fake == true
         spr.on, spr.fake = false, false
@@ -1797,7 +1797,7 @@ local function barStep()
     local busy = working()
     if busy ~= S.infSusp then
         S.infSusp = busy
-        pcall(S.infSprintApply, not busy, true)
+        pcall(S.setEndlessSprint, not busy, true)
     end
     local st = stats()
     local bar = st and _q.FindFirstChild(st, "CurrentStamina")
@@ -1825,7 +1825,7 @@ function S.sip(slot)
     local ch = me.Character
     local hum, st = ch and _q.FindFirstChildOfClass(ch, "Humanoid"), stats()
     if sipping or tick() < sipNext or not (hum and st and hum.Health > 0) or not S.sips() then return false end
-    if working() or S.shActive or S.shTweening or S.elevMoving() or outOfBreath(ch) then return false end
+    if working() or S.shActive or S.shTweening or S.liftIsMoving() or outOfBreath(ch) then return false end
     if _q.GetAttribute(ch, "InfiniteStamina") == true or _q.GetAttribute(ch, "IceSkatingMode") == true then return false end
     local item, max = slot.Value, number(_q.FindFirstChild(st, "Stamina"))
     if not max then return false end
@@ -1852,7 +1852,7 @@ function S.sip(slot)
     end)
     return true
 end
-function S.StamRelease()
+function S.giveStaminaBack()
     S.stamSim = nil
     local st = stats()
     local bar = st and _q.FindFirstChild(st, "CurrentStamina")
@@ -1867,8 +1867,8 @@ end)
 on(me.CharacterAdded, function() spr.fake, spr.setHS, spr.setSP = false, false, false end)
 
 local mill
-F.StSL = function() mill, S.sprintLoopActive = nil, false end
-F.StrSL = function()
+F.endDashLoop = function() mill, S.sprintLoopActive = nil, false end
+F.beginDashLoop = function()
     if mill or not S.autoSprint then return end
     local turn = {}
     mill, S.sprintLoopActive = turn, true
@@ -1877,17 +1877,17 @@ F.StrSL = function()
         while mill == turn and S.autoSprint do
             task.wait(0.25)
             local gen = F.gag()
-            if not (gen and S.playerOnTreadmill(gen)) then break end
+            if not (gen and S.someoneOnTreadmill(gen)) then break end
             local st = stats()
             local max = st and number(_q.FindFirstChild(st, "Stamina")) or 0
             if max <= 0 then max = atStart < 1e9 and atStart > 0 and atStart or 100 end
-            local left, running = F.gcs(), S.sprintReal()
+            local left, running = F.gcs(), S.reallySprinting()
             if left <= max * C.staminaStopPct then
-                if running or S.isSprinting then F.FSprt(false) end
-            elseif left > max * C.staminaStartPct and not running then F.FSprt(true) end
+                if running or S.isSprinting then F.dashStraight(false) end
+            elseif left > max * C.staminaStartPct and not running then F.dashStraight(true) end
         end
-        if S.isSprinting then F.FSprt(false) end
-        if mill == turn then F.StSL() end
+        if S.isSprinting then F.dashStraight(false) end
+        if mill == turn then F.endDashLoop() end
     end)
 end
 
@@ -1898,8 +1898,8 @@ do
     tap = g.HubRemoteHook
     table.clear(tap.handlers)
 end
-function _G.NCSet(name, fn) tap.handlers[name] = fn end
-function _G.NCEnsure()
+function _G.setGhostWalk(name, fn) tap.handlers[name] = fn end
+function _G.ghostWalkOn()
     if _G.NoHooks then return false end
     if tap.ok or tap.tried then return tap.ok == true end
     tap.tried = true
@@ -1924,12 +1924,12 @@ function _G.NCEnsure()
 end
 
 local found = {}
-function S.requireFailed(err)
+function S.moduleNotLoaded(err)
     if type(err) ~= "string" or not err:lower():find("non-robloxscript", 1, true) then return false end
     S.noRequire, S.isXeno = true, true
     return true
 end
-function S.gcModule(fnName, from)
+function S.moduleFromMemory(fnName, from)
     local t = found[fnName]
     if t and type(rawget(t, fnName)) == "function" then return t end
     local ok, all = pcall(getgc or error, true)
@@ -1943,11 +1943,11 @@ function S.gcModule(fnName, from)
     return nil
 end
 local function gameScript(fnName, from, ...)
-    if S.isXeno then return S.gcModule(fnName, from) end
+    if S.isXeno then return S.moduleFromMemory(fnName, from) end
     local m = path(RepS, ...)
     if not m then return nil end
     local ok, t = pcall(require, m)
-    if not ok then S.requireFailed(t); return nil end
+    if not ok then S.moduleNotLoaded(t); return nil end
     return type(t) == "table" and type(rawget(t, fnName)) == "function" and t or nil
 end
 
@@ -2074,7 +2074,7 @@ local function barCheck()
     if at < from then auto.barDone = false
     elseif not auto.barDone and at >= from + gold.Size.X.Scale / 2 - 0.004 then auto.barDone = true; press() end
 end
-function S.ascSet(wanted)
+function S.setSkillAssist(wanted)
     if auto.conn then auto.conn:Disconnect() end
     auto = { act = auto.act }
     if not wanted then return end
@@ -2083,7 +2083,7 @@ function S.ascSet(wanted)
     if remote then now, known = handler(remote) end
     if known and now == nil then remote.OnClientInvoke = gameHandler() end
     auto.conn = Run.RenderStepped:Connect(function() pcall(function() return circleCheck() or tapCheck() or barCheck() end) end)
-    _G.TrackConn(auto.conn)
+    _G.holdLink(auto.conn)
 end
 do
     local UIS = P.uis
@@ -2182,7 +2182,7 @@ local function counter(st)
     return dir, edge
 end
 local function inFront(p, dir, edge) return p + dir * math.max(0, edge + 1 - p:Dot(dir)) end
-function S.dsStandFor(prompt)
+function S.storeStandSpot(prompt)
     local st, at = store(), prompt and prompt.Parent and whereIs(prompt.Parent)
     if not (st and at) then return nil end
     local dir, edge = counter(st)
@@ -2305,7 +2305,7 @@ F.dab = function()
   end
 
   local function stop()
-    return not (S.buyOn() and open.Parent and open.Value) or (S.aeRunning and S.aeRunning()) or false
+    return not (S.buyOn() and open.Parent and open.Value) or (S.encounterBusy and S.encounterBusy()) or false
   end
   local function parts()
     local ch = P.plr.Character
@@ -2319,7 +2319,7 @@ F.dab = function()
   local function walk(prompt)
     local at = prompt.Parent
     local pos = _q.IsA(at, "Attachment") and at.WorldPosition or _q.GetPivot(at).Position
-    local stand = S.dsStandFor and S.dsStandFor(prompt) or nil
+    local stand = S.storeStandSpot and S.storeStandSpot(prompt) or nil
     local goal, near = stand or pos, stand and 1.5 or 3
     local t0, nextMove = tick(), 0
     while tick() - t0 < 4 do
@@ -2505,7 +2505,7 @@ local KINDS = {
             if not (x.Name == "GigiHoard" and P.espe.gigiMachine) and not (S.X and S.X.espSkip[x.Name]) then add(x) end
         end)
     end },
-    { key = "generators", fill = Color3.fromRGB(255, 212, 48), list = function(add) for _, g in ipairs(F.gcrg()) do add(g.gen) end end },
+    { key = "generators", fill = Color3.fromRGB(255, 212, 48), list = function(add) for _, g in ipairs(F.currentHall()) do add(g.gen) end end },
     { key = "ichorlings", fill = Color3.fromRGB(215, 240, 255), list = function(add)
         if os.clock() - wispsAt >= 0.3 then
             wispsAt, wisps = os.clock(), {}
@@ -2558,12 +2558,12 @@ for name, fn in pairs(F) do P[name] = fn end
 end
 
 
-local function part2(...)
+local function buildMenu(...)
 local P = _G.P1
 local S, C, plr, pg, isR, ps, sClick, sErr = P.S, P.C, P.plr, P.pg, P.isR, P.ps, P.sClick, P.sErr
-local function regSpawn(fn, ...)
+local function noteTask(fn, ...)
     local th = task.spawn(fn, ...)
-    _G.TrackThread(th)
+    _G.holdTask(th)
     return th
 end
 do
@@ -2647,7 +2647,7 @@ do
     end
     S.Core.every("elevator door", 0.1, S.gateRefresh)
 end
-function S.applyConfigGuarded(fn, data)
+function S.loadPresetSafely(fn, data)
     S.cfgApplying = true
     local ok, err = pcall(fn, data)
     S.cfgApplying = false
@@ -4347,7 +4347,7 @@ function Scrap.Terminal(o)
 		local p, z = x.AbsolutePosition - W.Gui.AbsolutePosition, x.AbsoluteSize
 		return UDim2.fromOffset(p.X / s, p.Y / s), UDim2.fromOffset(z.X / s, z.Y / s)
 	end
-	local function goHome()
+	local function returnToLift()
 		moving = false
 		for _, x in pairs(running) do x:Cancel() end
 		table.clear(running)
@@ -4384,21 +4384,21 @@ function Scrap.Terminal(o)
 			task.delay(0.5, function() if move == my then moving = false; toEnd() end end)
 		else
 			input:ReleaseFocus()
-			if now or Scrap.ReduceMotion or not W.Open then goHome() return end
+			if now or Scrap.ReduceMotion or not W.Open then returnToLift() return end
 			moving = true
 			local p, z = spot(holder, stageScale.Scale)
 			arrange(holder.AbsoluteSize.X / W.Scale, H)
 			tween(layer, 0.32, { BackgroundTransparency = 1 }, QUAD)
 			running.corner = tween(corner, 0.34, { CornerRadius = UDim.new(0, 12) })
 			running.box = tween(box, 0.34, { Position = p, Size = z, BackgroundTransparency = 0.22 })
-			task.delay(0.35, function() if move == my then goHome() end end)
+			task.delay(0.35, function() if move == my then returnToLift() end end)
 		end
 	end
 	function api.IsFull() return full end
 	local hide = W.Hide
 	function W:Hide()
 		if full or moving then
-			if full then api.Full(false, true) else move += 1; goHome() end
+			if full then api.Full(false, true) else move += 1; returnToLift() end
 		end
 		return hide(self)
 	end
@@ -6376,7 +6376,7 @@ local function picture(file, data)
     return ok2 and drawn or nil
 end
 local Win = Scrap.Window({
-    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.13.0", Tag = "BETA", Plain = true, Parent = pg,
+    Name = "ScrapsMediocreHub", Title = "Scrap's Mediocre Hub", Subtitle = "Version 2.14.0", Tag = "BETA", Plain = true, Parent = pg,
     Key = Enum.KeyCode.RightControl, Scale = zoomOf(), Touch = _G.ScrapForceTouch,
     Click = function() pcall(ps, sClick) end,
     Load = function()
@@ -6388,7 +6388,7 @@ local Win = Scrap.Window({
 local ScreenGui = Win.Gui
 ui.win, ui.scrap = Win, Scrap
 ui.stub = Instance.new("Frame")
-local function applyScale() Win:SetZoom(zoomOf()) end
+local function resizeAll() Win:SetZoom(zoomOf()) end
 local tabs, Pages = {}, {}
 for _, d in ipairs({
     { "Main",     "Main",     "house",              false, "Farming and automation" },
@@ -6413,7 +6413,7 @@ end
 ui.pages, ui.tabMain = Pages, tabs.Main
 local function SetTab(page)
     for _, t in pairs(tabs) do if t.Page == page then Win:Select(t) end end
-    if ui.restrictedMainApply then ui.restrictedMainApply() end
+    if ui.limitMainPage then ui.limitMainPage() end
 end
 Win.OnTab = function(_, t) SetTab(t.Page) end
 
@@ -6429,18 +6429,18 @@ _G.Notify = ui.Notify
 function ui.Notice(text)
     Win:Notify({ Text = (tostring(text):gsub("`+", ""):gsub("%*%*", "")), Icon = "bell", Color = Scrap.Colors.warn, Time = 5 })
 end
-function ui.isVoting()
+function ui.votingOpen()
     for _, at in ipairs({ _q.FindFirstChild(workspace, "Info") or workspace, workspace }) do
         local v = _q.FindFirstChild(at, "Voting")
         if v and _q.IsA(v, "BoolValue") then return v.Value end
     end
     return false
 end
-_G.IsVoting = ui.isVoting
+_G.IsVoting = ui.votingOpen
 
 do
     local flagPath = "Scrap's Mediocre Hub/tutorial_seen.txt"
-    local function ShowTutorial()
+    local function openGuide()
         Win:Dialog({ Title = "How this works", Icon = "circle-help", Wide = true, Rich = true, Text = [=[<font color="#F5F0EB"><b>Autofarm</b></font>
 Switch on "Start Farm" on the Main tab. It also turns on what a run needs: pickups, hiding, buying and more.
 
@@ -6470,7 +6470,7 @@ Autofarming can get an account banned. Use one you can afford to lose.
 Run it in the main game to see every tab.]=],
             Buttons = { { "Got it", "accent" } } })
     end
-    Win:Tool("circle-help", 2, ShowTutorial)
+    Win:Tool("circle-help", 2, openGuide)
     local warnBtn = Win:Tool("triangle-alert", 3, function()
         Win:Dialog({ Title = "Be careful", Icon = "triangle-alert", Danger = true,
             Text = "Autofarming can get an account banned. The game's anticheat changes often, and what works today may be noticed tomorrow. Use an account you can afford to lose.",
@@ -6478,7 +6478,7 @@ Run it in the main game to see every tab.]=],
     end)
     warnBtn:SetAttribute("Extra", true)
     Win:Tool("minus", 4, function() Win:Hide() end)
-    Win:Tool("x", 5, function() ui.ShowCloseConfirm() end)
+    Win:Tool("x", 5, function() ui.askBeforeClosing() end)
     if S.barnBlocked then
         task.defer(function()
             local exec = "Your executor"
@@ -6492,7 +6492,7 @@ Run it in the main game to see every tab.]=],
     if not seen then
         task.delay(1.2, function()
             if not ScreenGui.Parent then return end
-            ShowTutorial()
+            openGuide()
             pcall(function() writefile(flagPath, "1") end)
         end)
     end
@@ -8897,29 +8897,29 @@ do
     end
 end
 local function short(t, n) return (t:gsub("[^%w]", ""):sub(1, n or 24)) end
-local function SecH(parent, title, at)
+local function groupTitle(parent, title, at)
     local mark = Scrap.New("Frame", { Name = "SecHeader_" .. title:gsub("%s+", "_"):sub(1, 30), BackgroundTransparency = 1, LayoutOrder = at or 0 }, parent)
     mark:SetAttribute("SecTitle", title)
     return mark
 end
-local function DescL(parent, text, at)
+local function helpText(parent, text, at)
     local l = Scrap.Note(parent, text, at)
     l.Name = "InfoLbl_" .. short(text, 28)
     return l
 end
-local function LstL(parent, text)
+local function rowText(parent, text)
     local l = Scrap.Stat(parent, text)
     l.Name = "ListLbl_" .. short(text, 28)
     return l
 end
-local function MkSldr(parent, text, lo, hi, value, at, set)
+local function addSlider(parent, text, lo, hi, value, at, set)
     return Scrap.Slider({ Parent = parent, Name = "SliderWrapper_" .. short(text), Text = text, Min = lo, Max = hi, Step = 1, Value = value, Order = at, OnChange = set, OnRelease = true })
 end
-local function MkGSldr(parent, text, lo, hi, value, step, at, set)
+local function addWideSlider(parent, text, lo, hi, value, step, at, set)
     return Scrap.Slider({ Parent = parent, Name = "GridSliderWrapper_" .. short(text), Text = text, Min = lo, Max = hi, Step = step, Value = value, Order = at, OnChange = set })
 end
 ui.allTogs = {}
-local function MkTog(parent, text, on, at)
+local function addSwitch(parent, text, on, at)
     local l, pin = text:lower(), true
     for _, word in ipairs({ "config", "reconnect", "run script", "anonymous" }) do if l:find(word, 1, true) then pin = false end end
     local row, api = Scrap.Toggle({ Parent = parent, Name = "ToggleRow_" .. short(text), Text = text, State = on == true, Order = at, Pin = pin, Call = S.gateBypass })
@@ -8927,27 +8927,27 @@ local function MkTog(parent, text, on, at)
     if pin then Win:Pin(row, text, api) end
     return row, api
 end
-function S.mkMarkRow(parent, text, on, at, set, good, name)
+function S.addMarkRow(parent, text, on, at, set, good, name)
     return Scrap.Check({ Parent = parent, Name = name or "MarkRow", Text = text, State = on, Good = good, Order = at, OnToggle = set })
 end
-local function MkChk(parent, item, on, at, set) return S.mkMarkRow(parent, S.itemDisplayName(item), on, at, set, false, "BlacklistRow_" .. short(item)) end
-local function MkGigiChk(parent, item, on, at, set) return S.mkMarkRow(parent, S.itemDisplayName(item), on, at, set, true, "GigiWLRow_" .. short(item)) end
-local function MkAct(parent, text, at)
+local function addTick(parent, item, on, at, set) return S.addMarkRow(parent, S.itemTitle(item), on, at, set, false, "BlacklistRow_" .. short(item)) end
+local function addClawTick(parent, item, on, at, set) return S.addMarkRow(parent, S.itemTitle(item), on, at, set, true, "GigiWLRow_" .. short(item)) end
+local function addButton(parent, text, at)
     local icon = ({ ["Close script"] = "power", ["Instant Death"] = "skull" })[text]
     return Scrap.Button({ Parent = parent, Name = "WideBtn_" .. short(text), Text = text, Order = at, Icon = icon, Style = icon and "danger" or nil })
 end
-function S.mkTrigAct(parent, text, at) return Scrap.Action({ Parent = parent, Name = "TrigRow_" .. short(text), Text = text, Order = at }) end
-function S.mkFloatPinAct(b, text, run) if b and b.Parent then Win:Pin(b.Parent, text, { Run = run }, 42) end end
+function S.addActionRow(parent, text, at) return Scrap.Action({ Parent = parent, Name = "TrigRow_" .. short(text), Text = text, Order = at }) end
+function S.addPinButton(b, text, run) if b and b.Parent then Win:Pin(b.Parent, text, { Run = run }, 42) end end
 local ITEM_FLAGS = { { key = "always", label = "Always", exclusive = true }, { key = "ignore", label = "Ignored", exclusive = true }, { key = "heal", label = "Heal" },
     { key = "extracting", label = "Extracting" }, { key = "seen", label = "Seen" }, { key = "stamina", label = "Stamina" }, { key = "treadmillExtracting", label = "Treadmill Extracting" } }
-local function MkTrig(parent, cfg, at)
+local function addRuleCard(parent, cfg, at)
     local modes, ticks, before = { false }, {}, nil
     for _, f in ipairs(cfg.tflags or ITEM_FLAGS) do table.insert(f.exclusive and modes or ticks, f) end
     local card = Scrap.New("Frame", { Name = "TriggerRow_" .. short(cfg.name), Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = Color3.new(1, 1, 1),
         BackgroundTransparency = 0.95, LayoutOrder = at or 0 }, parent)
     Scrap.Round(card, 10); Scrap.Outline(card, nil, 1, 0.955); Scrap.List(card, 0)
     local choice, look = nil, nil
-    local head = Scrap.Row(card, "TriggerHeader", S.itemDisplayName(cfg.name), 1, { reserve = #modes > 1 and 98 or 0, plain = true })
+    local head = Scrap.Row(card, "TriggerHeader", S.itemTitle(cfg.name), 1, { reserve = #modes > 1 and 98 or 0, plain = true })
     if #modes > 1 then choice, look = Scrap.Cycle(head, 88) end
     local box = Scrap.New("Frame", { Name = "TriggerFlags", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 2, ClipsDescendants = true }, card)
     Scrap.Pad(box, 13, 0, 6, 11)
@@ -9007,8 +9007,8 @@ function Book.stack(page, at, name)
 end
 function Book.list(page, title, at, name, about, where)
     if not Book.here(where) then return nil end
-    SecH(page, title, at)
-    if about then DescL(page, about, at + 0.01) end
+    groupTitle(page, title, at)
+    if about then helpText(page, about, at + 0.01) end
     return Book.stack(page, at + 0.02, name and "ToggleList_" .. name)
 end
 local function chosen(key)
@@ -9026,7 +9026,7 @@ function Book.switch(list, text, key, o)
     local api, row
     local e = Book.note(key, o.cfg or text, nil, nil, "switch")
     if Book.here(o.where) then
-        row, api = MkTog(list, text, chosen(key), o.at)
+        row, api = addSwitch(list, text, chosen(key), o.at)
         if o.guard then
             local locked = api.Locked
             api.Locked = function() return locked() or not api.GetState() and o.guard() ~= nil end
@@ -9081,13 +9081,13 @@ function Book.box(list, text, at, owner, o)
 end
 function Book.slider(list, text, at, key, cfg, lo, hi, get, set, step)
     if not list then Book.number(key, cfg, get, set, lo, hi); return end
-    local row, api = MkGSldr(list, text, lo, hi, math.clamp(get(), lo, hi), step or 1, at, set)
+    local row, api = addWideSlider(list, text, lo, hi, math.clamp(get(), lo, hi), step or 1, at, set)
     Book.number(key, cfg, get, function(v) set(v); api.SetValue(v) end, lo, hi)
     return row, api
 end
 function Book.marks(list, key, cfg, words, rows, set, good)
     local api, value = {}, {}
-    local make = good and MkGigiChk or MkChk
+    local make = good and addClawTick or addTick
     for i, r in ipairs(rows) do
         value[r[1]] = r[3] == true
         local _, a = make(list, r[2], value[r[1]], i, function(v) value[r[1]] = v; set(r[1], v) end)
@@ -9171,7 +9171,7 @@ end
 switch(run("AutoFarm", -2, "AutoFarm"), "Start Farm", "autoEnabled", { at = 10, where = "run", tog = "autoFarmTog", cfg = "Autofarm", on = function(on)
     bringHelpers(on)
     if on then Book.show("autoDistract", false) else S.autoConnieHide = false end
-    if not on and S.shActive and not chosen("autoGigiClaw") and S.safeHideExit then S.safeHideExit() end
+    if not on and S.shActive and not chosen("autoGigiClaw") and S.comeOutOfHiding then S.comeOutOfHiding() end
 end })
 
 local sl = run("Safety", 1.2, "Safety")
@@ -9200,8 +9200,8 @@ withFarm(switch(al, "Auto Cage Twisteds", "autoCage", { at = 25, where = "run" }
 withFarm(switch(al, "Auto Encounter", "autoEncounter", { at = 30, where = "run", tog = "encounterTog", on = function(v) if not v then S.encounterActive = false end end }), "off")
 withFarm(switch(al, "Auto Sprint", "autoSprint", { at = 40, where = "run", on = function(v)
     if v then return end
-    P.StSL()
-    if S.isSprinting then pcall(P.FSprt, false) end
+    P.endDashLoop()
+    if S.isSprinting then pcall(P.dashStraight, false) end
 end }))
 withFarm(switch(al, "Auto Vote", "autoVote", { at = 50, where = "run" }))
 switch(al, "Auto Stop Autofarm", "autoStopFloorEnabled", { at = 60, where = "run", tog = "autoStopFloorTog" })
@@ -9228,8 +9228,8 @@ do
         end
     end })
     local auto
-    auto, autoRow = switch(kl, "Auto Skillcheck", "autoSkillcheck", { at = 40, where = "run", tog = "autoSkillTog", one = "skill", on = function(v) if S.ascSet then S.ascSet(v) end end })
-    if S.autoSkillcheck and S.ascSet then S.ascSet(true) end
+    auto, autoRow = switch(kl, "Auto Skillcheck", "autoSkillcheck", { at = 40, where = "run", tog = "autoSkillTog", one = "skill", on = function(v) if S.setSkillAssist then S.setSkillAssist(v) end end })
+    if S.autoSkillcheck and S.setSkillAssist then S.setSkillAssist(true) end
     withFarm({ GetState = function() return instant.GetState() or auto.GetState() end, OnChanged = instant.OnChanged, SetState = function(v)
         if v or instant.GetState() and not stuck then instant.SetState(v) end
     end }, "both")
@@ -9245,17 +9245,17 @@ withFarm(switch(el, "Auto Pickup Presents", "autoPickupPresents", { at = 60, whe
 withFarm(switch(el, "Auto Trick or Treat", "autoTrickTreat", { at = 70, where = "season", tog = "trickTog" }))
 withFarm(switch(el, "Auto Build Snowman", "autoBuildSnowman", { at = 80, where = "run", tog = "snowmanTog" }))
 withFarm(switch(el, "Auto Gift Presents", "autoGiftPresents", { at = 90, where = "run", tog = "giftPresentsTog", on = function(v)
-    if v and S.giftConfigured and not S.giftConfigured() then say("The game's way of giving presents was not found, so Auto Gift Presents can't do anything.", true) end
+    if v and S.giftIsSetUp and not S.giftIsSetUp() then say("The game's way of giving presents was not found, so Auto Gift Presents can't do anything.", true) end
 end }))
 Book.box(el, "max gifts per player", 91, "Auto Gift Presents", { key = "giftMax", cfg = "giftMax", min = 0, max = 3 })
-if el then Book.owned(DescL(el, "1 to 3: only while they hold fewer items than this. 0: no limit.", 92), "Auto Gift Presents") end
+if el then Book.owned(helpText(el, "1 to 3: only while they hold fewer items than this. 0: no limit.", 92), "Auto Gift Presents") end
 Book.box(el, "Give gifts below C.H.E.E.R value", 93, "Auto Gift Presents", { key = "giftCheerBelow", cfg = "giftCheerBelow", min = 0, max = 100, hint = "1-100", blank = true })
-if el then Book.owned(DescL(el, "1 to 100: keeps the presents until C.H.E.E.R is at or under this. Empty: always gives.", 94), "Auto Gift Presents") end
+if el then Book.owned(helpText(el, "1 to 100: keeps the presents until C.H.E.E.R is at or under this. Empty: always gives.", 94), "Auto Gift Presents") end
 
 if not isR then
     local best = switch(list(pm, "Experimental", 3, "Experimental"), "Best Safe Hide (?)", "shWanted", { at = 10, tog = "bestHideTog", cfg = "Safe Hide", on = function(v)
         S.safeHide, S.saferHide, S.bestHide = v, v, v
-        if not v and S.safeHideExit then S.safeHideExit() end
+        if not v and S.comeOutOfHiding then S.comeOutOfHiding() end
     end })
     ui.safeHideTog = best
     S.Core.every("best safe hide", 1, function()
@@ -9279,8 +9279,8 @@ end
 do
     local ol = run("Modes", 40, "Modes")
     local HEAL = { Sprout = true, Ginger = true, Cosmo = true }
-    local function toon() local shown, own = _G.EffToon(); return shown or "", own or "" end
-    local function hasAbility()
+    local function toon() local shown, own = _G.countingToon(); return shown or "", own or "" end
+    local function toonHasAbility()
         local all = _q.FindFirstChild(workspace, _G.IGP)
         local me = all and _q.FindFirstChild(all, plr.Name)
         for _, a in ipairs(me and _q.FindFirstChild(me, "Abilities") and _q.GetChildren(me.Abilities) or {}) do
@@ -9307,7 +9307,7 @@ do
     Book.box(ol, "minimum pillows before using ability", 51, "Auto Use Ability (Astro)", { key = "astroMinPillows", cfg = "minimum pillows before using ability", min = 0, max = 10 })
     ability("autoHeal", "Auto Use Ability (Healer)", "autoHealTog", 60, "You're not a healer!", function() local _, own = toon(); return HEAL[own] == true end)
     ability("shellyMode", "Auto Use Ability (Shelly)", "shellyTog", 70, "You are not using Shelly!", plays("Shelly"))
-    ability("autoUseAbility", "Auto Use Ability", "autoAbilTog", 80, "This Toon doesn't have an ability!", function() local _, own = toon(); return not HEAL[own] and hasAbility() end)
+    ability("autoUseAbility", "Auto Use Ability", "autoAbilTog", 80, "This Toon doesn't have an ability!", function() local _, own = toon(); return not HEAL[own] and toonHasAbility() end)
     switch(ol, "Auto Use Ability (Haunted Gala)", "autoUseAbilityGala", { at = 5, where = "season", tog = "galaAbilTog" })
     withFarm(ui.shellyTog, "off")
     local crossed
@@ -9331,10 +9331,10 @@ do
         { "Teleport to a Completed machine", "tpComplete" }, { "Teleport to a random Machine", "tpRandom" }, { "Teleport to the farthest Uncompleted machine", "tpFarIncomplete" },
         { "Teleport to the farthest Completed machine", "tpFarComplete" }, { "Teleport to Elevator", "tpElevator" }, { "Teleport to Fake Elevator", "tpFakeElevator" } }) do
         if not a[3] or HALLOWEEN then
-            local b = S.mkTrigAct(xl, a[1], i)
+            local b = S.addActionRow(xl, a[1], i)
             local function go() if _G.Additionals and _G.Additionals.run then _G.Additionals.run(a[2]) end end
             b.MouseButton1Click:Connect(function() ps(sClick); go() end)
-            S.mkFloatPinAct(b, a[1], go)
+            S.addPinButton(b, a[1], go)
         end
     end
 end
@@ -9350,7 +9350,7 @@ do
     end
     S.Core.every("item aura", 0.2, function()
         local root = plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart")
-        if not root or S.elevHolds and S.elevHolds(root) then return end
+        if not root or S.waitsInLift and S.waitsInLift(root) then return end
         local rooms, now, range = _q.FindFirstChild(workspace, "CurrentRoom"), os.clock(), S.itemAuraRange
         local noRoom
         for _, room in ipairs(rooms and _q.GetChildren(rooms) or {}) do
@@ -9373,14 +9373,14 @@ do
 end
 end)()
 if isR then
-    ui.restrictedMainApply = function()
+    ui.limitMainPage = function()
         local use = { ["Sprinting"] = true, ["Solo Run"] = true, ["Public Run"] = true, ["Solo Run (Labs)"] = true, ["Public Run (Labs)"] = true, ["The Hollow Event"] = S.hollowDoor == true }
         for _, sec in ipairs(ui.tabMain.Sections) do
             local on = use[sec.Title] == true
             if sec.Sync and sec.Allowed ~= on then sec.Allowed = on; sec.Sync() end
         end
     end
-    S.Core.every("lobby page", 0.5, ui.restrictedMainApply, function() return Pages.Main.Visible end)
+    S.Core.every("lobby page", 0.5, ui.limitMainPage, function() return Pages.Main.Visible end)
 end
 
 do
@@ -9402,7 +9402,7 @@ do
             if S.spr then S.spr.on, S.spr.fake = false, false end
             if _G.ShutdownExtra then pcall(_G.ShutdownExtra) end
             if _G.HubCore then pcall(_G.HubCore.stop, "closed") end
-            if _G.NCSet then pcall(_G.NCSet, "sprint", nil) end
+            if _G.setGhostWalk then pcall(_G.setGhostWalk, "sprint", nil) end
             for _, c in ipairs(_G.Connections or {}) do pcall(function() c:Disconnect() end) end
             task.wait()
             local me = coroutine.running()
@@ -9417,11 +9417,11 @@ do
             _G.Connections, _G.Threads = {}, {}
         end)
     end
-    function ui.ShowCloseConfirm()
+    function ui.askBeforeClosing()
         Win:Dialog({ Title = "Close the hub?", Icon = "power", Danger = true, Text = "Every feature is switched off and the menu disappears. Run the script again to get it back.",
             Buttons = { { "Cancel" }, { "Close script", "danger", ui.CloseScript, true } } })
     end
-    MkAct(Book.list(Pages.Settings, "Exit", 9000, "Close_Script"), "Close script", 1).MouseButton1Click:Connect(function() ps(sClick); ui.ShowCloseConfirm() end)
+    addButton(Book.list(Pages.Settings, "Exit", 9000, "Close_Script"), "Close script", 1).MouseButton1Click:Connect(function() ps(sClick); ui.askBeforeClosing() end)
 end
 ;(function()
 local pp = Pages.Player
@@ -9445,7 +9445,7 @@ local function loan()
     return L
 end
 
-SecH(pp, "Walk Speed", 1)
+groupTitle(pp, "Walk Speed", 1)
 switch(pp, "Walk Speed Enabled", "walkspeedEnabled", { at = 3, tog = "walkSpeedTog", on = function(v)
     if not v and human() then human().WalkSpeed = 16 end
 end })
@@ -9493,7 +9493,7 @@ Book.box(pp, "Extra speed", 4.4, nil, { key = "extraSpeedValue", cfg = "Addition
             if _q.GetAttribute(ch, "TreadmillMode") == true then return true end
             local d = _q.FindFirstChild(ch, "Decoding")
             if d and _q.IsA(d, "ObjectValue") then return d.Value ~= nil end
-            return P.IDec()
+            return P.amExtracting()
         end
         local function busy(ch)
             return S.autoEnabled or S.shActive or S.shTeleporting or S.shTweening or extracting(ch)
@@ -9541,7 +9541,7 @@ Book.box(pp, "Extra speed", 4.4, nil, { key = "extraSpeedValue", cfg = "Addition
             return true
         end
         pcall(function()
-            _G.TrackConn(game:GetService("RunService").PreSimulation:Connect(function()
+            _G.holdLink(game:GetService("RunService").PreSimulation:Connect(function()
                 if held and want and S.loopMaxSpeed and wantHum and wantHum.Parent and wantHum.WalkSpeed ~= want then wantHum.WalkSpeed = want end
             end))
         end)
@@ -9553,7 +9553,7 @@ Book.box(pp, "Extra speed", 4.4, nil, { key = "extraSpeedValue", cfg = "Addition
             if lim then t ..= (" %s has %d star%s, so the limit is %.1f right now."):format(toon or "Your Toon", stars, stars == 1 and "" or "s", lim) end
             return t .. " It rests while Start Farm is on or while you extract."
         end
-        local _, loopMaxTog = MkTog(pp, "Loop Max Speed", S.loopMaxSpeed, 4.6)
+        local _, loopMaxTog = addSwitch(pp, "Loop Max Speed", S.loopMaxSpeed, 4.6)
         loopMaxTog.OnChanged(function(v)
             S.loopMaxSpeed = v
             ease, easeAt, last = 1, -99, nil
@@ -9627,22 +9627,22 @@ do
     end })
 end
 
-if not isR then SecH(pp, "Stamina", 4.6) end
+if not isR then groupTitle(pp, "Stamina", 4.6) end
 switch(pp, "Infinite Stamina", "infStamina", { at = 4.7, where = "run", on = function(v)
-    if not v and S.StamRelease then pcall(S.StamRelease) end
-    if S.infSprintApply then pcall(S.infSprintApply, v) end
+    if not v and S.giveStaminaBack then pcall(S.giveStaminaBack) end
+    if S.setEndlessSprint then pcall(S.setEndlessSprint, v) end
 end })
 switch(pp, "Show Actual Stamina", "showRealStamina", { at = 4.8, where = "run" })
 
-SecH(pp, "Fly", 6)
-local _, fly = MkTog(pp, "Fly", P.fs.flying, 8)
+groupTitle(pp, "Fly", 6)
+local _, fly = addSwitch(pp, "Fly", P.fs.flying, 8)
 fly.OnChanged(function(v) if P.fs.flying ~= v then P.FTg() end end)
 ui.flyTog = fly
 Book.slider(pp, "Fly Speed", 9, "flySpeed", "Fly Speed", 1, 500, function() return P.fs.speed or 50 end, function(v) P.fs.speed = v end)
-SecH(pp, "Anti-AFK", 11)
+groupTitle(pp, "Anti-AFK", 11)
 switch(pp, "Anti-AFK", "antiAfk", { at = 13 })
 
-SecH(pp, "Character", 13.4)
+groupTitle(pp, "Character", 13.4)
 do
     local shoes = loan()
     local function grip()
@@ -9663,18 +9663,18 @@ switch(pp, "Anti Void", "antiVoid", { at = 13.7 })
 do
     local walls = switch(pp, "Noclip", "noclip", { at = 13.8, where = "run", on = function(v)
         P.NTg(v)
-        if not v and S.NoclipLocked() then
+        if not v and S.ghostWalkLocked() then
             ui.Notify("turn off autofarm first!", true)
             task.defer(function() ui.noclipTog.SetState(true) end)
         end
     end })
     local e = Book.by.noclip
     local write = e.write
-    e.write = function(v) if v or not S.NoclipLocked() then write(v) end end
+    e.write = function(v) if v or not S.ghostWalkLocked() then write(v) end end
     if isR then pcall(P.NTg, false) end
 end
 
-SecH(pp, "Anti Memory Leak", 15)
+groupTitle(pp, "Anti Memory Leak", 15)
 do
     local view, cover = game:GetService("RunService"), nil
     local function draw()
@@ -9690,21 +9690,21 @@ do
 end
 
 if isR then
-    SecH(pp, "Server Hop", 29)
-    MkAct(pp, "Server Hop Now", 31).MouseButton1Click:Connect(function()
+    groupTitle(pp, "Server Hop", 29)
+    addButton(pp, "Server Hop Now", 31).MouseButton1Click:Connect(function()
         ps(sClick)
         if not P.dsh() then ui.Notify("Could not find another server to join.", true) end
     end)
-    MkAct(pp, "Rejoin", 32).MouseButton1Click:Connect(function()
+    addButton(pp, "Rejoin", 32).MouseButton1Click:Connect(function()
         ps(sClick)
         if not P.drj() then ui.Notify("Rejoining did not work. Try it again in a moment.", true) end
     end)
 else
-    SecH(pp, "Rejoin Lobby", 34)
+    groupTitle(pp, "Rejoin Lobby", 34)
 end
 switch(pp, "Rejoin Lobby if Dead", "rejoinOnDeath", { at = 37, where = "run", on = function() P.srw() end })
-SecH(pp, "Instant Death", 48)
-MkAct(pp, "Instant Death", 50).MouseButton1Click:Connect(function()
+groupTitle(pp, "Instant Death", 48)
+addButton(pp, "Instant Death", 50).MouseButton1Click:Connect(function()
     ps(sClick)
     Win:Dialog({ Title = "Instant death", Icon = "skull", Danger = true, Text = "This kills your character right now. There is no undo.",
         Buttons = { { "Cancel" }, { "Do it", "danger", function()
@@ -9794,7 +9794,7 @@ saved("espHideDone", "Hide ESP after Completion", function(k) return ui.testTogg
 end)()
 ;(function()
 local pf = Pages.Other
-if isR then DescL(pf, "Filters are not available in this place.", 1); return end
+if isR then helpText(pf, "Filters are not available in this place.", 1); return end
 local function card(title, at, name, about) return Book.list(pf, title, at, name, about) end
 local function split(raw) return (raw:gsub("Monster", ""):gsub("(%l)(%u)", "%1 %2")) end
 local function fromList(list, field, text)
@@ -9804,7 +9804,7 @@ local function fromList(list, field, text)
 end
 do
     local box = card("Autofarm", 0.5, "AutofarmConfig")
-    local _, door = S.mkMarkRow(box, "Start farming when elevator door opens", S.farmWaitDoor, 1,
+    local _, door = S.addMarkRow(box, "Start farming when elevator door opens", S.farmWaitDoor, 1,
         function(v) S.farmWaitDoor = v; S.gateRefresh() end, true, "FarmRow_DoorOpen")
     Book.note("farmWaitDoor", "Start farming when elevator door opens", function() return S.farmWaitDoor == true end,
         function(v) S.farmWaitDoor = v == true; S.gateRefresh(); door.SetState(v == true) end, "switch")
@@ -9911,7 +9911,7 @@ do
         .. "treadmillExtracting=Treadmill Extracting,oncePerFloor=Once Per Floor!")
     local function trigger(cfg, set, at, season)
         cfg.tflags = set
-        if not season or HALLOWEEN then MkTrig(box, cfg, at) end
+        if not season or HALLOWEEN then addRuleCard(box, cfg, at) end
     end
     trigger(S.autoTrig.encounter, auto, 1)
     trigger(S.autoTrig.trick, auto, 2, true)
@@ -9919,7 +9919,7 @@ do
     trigger(S.abilTrig, abil, 4)
     trigger(S.galaTrig, abil, 5, true)
     local uses = card("Item Use Triggers", 8, "ItemUseTriggers")
-    for i, item in ipairs(P.ic) do MkTrig(uses, item, i) end
+    for i, item in ipairs(P.ic) do addRuleCard(uses, item, i) end
 
     local function take(cfg, keys)
         local out = {}
@@ -9953,7 +9953,7 @@ do
     local LOOK = { { 1, "Tier 1", "accent" }, { 2, "Tier 2", "strong" }, { 3, "Tier 3", "strong" }, { 4, "Tier 4", "plain" }, { 99, "Ignore", "danger" } }
     local draw, by = {}, {}
     for i, c in ipairs(P.cc) do
-        local b, look = Scrap.Cycle(Scrap.Row(box, "CardTierRow_" .. short(c.name), S.cardDisplayName(c.name), i, { reserve = 84 }))
+        local b, look = Scrap.Cycle(Scrap.Row(box, "CardTierRow_" .. short(c.name), S.toonCardTitle(c.name), i, { reserve = 84 }))
         local function at() for n, x in ipairs(LOOK) do if x[1] == c.tier then return n end end return 2 end
         local function show() look(LOOK[at()][2], LOOK[at()][3]) end
         b.MouseButton1Click:Connect(function() ps(sClick); c.tier = LOOK[at() % #LOOK + 1][1]; show() end)
@@ -9973,10 +9973,10 @@ do
     table.sort(names, function(a, b) return a:gsub("Monster", "") < b:gsub("Monster", "") end)
     local function set(raw, v) P.mons[raw].detRadius, P.mr[raw] = v, v end
     for i, raw in ipairs(names) do
-        local _, api = MkGSldr(box, (raw:gsub("Monster", "")), 0, 145, math.floor((P.mons[raw].detRadius or 85) + 0.5), 5, i, function(v) set(raw, v) end)
+        local _, api = addWideSlider(box, (raw:gsub("Monster", "")), 0, 145, math.floor((P.mons[raw].detRadius or 85) + 0.5), 5, i, function(v) set(raw, v) end)
         slider[raw] = api
     end
-    if HALLOWEEN then MkGSldr(box, "RollingPumpkin", 0, 145, S.pumpkinRadius, 5, 0, function(v) S.pumpkinRadius, P.mr.RollingPumpkin = v, v end) end
+    if HALLOWEEN then addWideSlider(box, "RollingPumpkin", 0, 145, S.pumpkinRadius, 5, 0, function(v) S.pumpkinRadius, P.mr.RollingPumpkin = v, v end) end
     Book.note("monsterRadii", "Twisted Detector Radius", function()
         local out = {}
         for _, raw in ipairs(names) do out[raw] = P.mons[raw].detRadius end
@@ -9988,7 +9988,7 @@ do
     local pp = Pages.Progress
     local box = Book.list(pp, "Heal Tracking", 1)
     local function line(text, ...)
-        local l = LstL(box, text)
+        local l = rowText(box, text)
         l.TextSize, l.TextColor3 = 15, Color3.new(1, 1, 1)
         for _, name in ipairs({ ... }) do ui[name] = l end
     end
@@ -9997,7 +9997,7 @@ do
     line("Hits Taken: 0", "progHitsTakenLbl", "hitsTakenLbl")
     line("Healing Items in Inv: 0", "progCurrentHealLbl")
     line("Max Heals Allowed: " .. C.maxHeals, "progMaxHealsLbl")
-    DescL(pp, "Tracking could be sometimes inaccurate.", 3)
+    helpText(pp, "Tracking could be sometimes inaccurate.", 3)
 end
 ;(function()
 S.X = {
@@ -10036,8 +10036,8 @@ do
         end
     end
     local function list(page, title, order, about)
-        SecH(page, title, order)
-        if about then DescL(page, about, order + 0.01) end
+        groupTitle(page, title, order)
+        if about then helpText(page, about, order + 0.01) end
         local f = Instance.new("Frame", page)
         f.Name = "ToggleList_X" .. title:gsub("%W", "")
         f.Size, f.AutomaticSize, f.BackgroundTransparency, f.LayoutOrder, f.ZIndex = UDim2.new(1, 0, 0, 0), Enum.AutomaticSize.Y, 1, order + 0.02, 204
@@ -10046,7 +10046,7 @@ do
         return f
     end
     local function tog(parent, key, label, order)
-        local _, a = MkTog(parent, label, X[key], order)
+        local _, a = addSwitch(parent, label, X[key], order)
         a.OnChanged(function(v) X[key] = v == true end)
         api[key], S.extraName[key] = a, label
         return a
@@ -10130,10 +10130,10 @@ do
         local names = {}
         pcall(function() for _, m in ipairs(_q.GetChildren(game:GetService("ReplicatedStorage").ItemModules)) do names[#names + 1] = m.Name end end)
         for _, n in ipairs({ "ResearchCapsule", "FakeCapsule" }) do if not table.find(names, n) then names[#names + 1] = n end end
-        local function nice(n) local t = S.itemDisplayName(n); return t == n and n:gsub("(%l)(%u)", "%1 %2") or t end
+        local function nice(n) local t = S.itemTitle(n); return t == n and n:gsub("(%l)(%u)", "%1 %2") or t end
         table.sort(names, function(a, b) return nice(a) < nice(b) end)
         for i, n in ipairs(names) do
-            local _, a = S.mkMarkRow(sk, nice(n), X.espSkip[n] == true, i, function(v) X.espSkip[n] = v or nil; if S.espKick then S.espKick() end end, false, "EspSkip_" .. n)
+            local _, a = S.addMarkRow(sk, nice(n), X.espSkip[n] == true, i, function(v) X.espSkip[n] = v or nil; if S.espKick then S.espKick() end end, false, "EspSkip_" .. n)
             skipRows[n] = a
         end
         local af = _q.FindFirstChild(pm, "ToggleList_AutoFarm")
@@ -10658,7 +10658,7 @@ do
             if name == "" then name = "Library config" end
             local free, n = name, 2
             while isfile(tool.file(free)) do free = name .. " " .. n; n += 1 end
-            writefile(tool.file(free), S.cfgEncode(clean))
+            writefile(tool.file(free), S.packPreset(clean))
             tool.rebuild()
             return free
         end
@@ -11140,8 +11140,8 @@ do
         end)
         draw()
         S.libraryLook = function() if page.Visible and os.clock() - loadedAt > 300 then task.spawn(load, true) end end
-        _G.TrackConn(page:GetPropertyChangedSignal("Visible"):Connect(S.libraryLook))
-        regSpawn(function() while true do task.wait(15); if S.closed then return end; pcall(S.libraryLook) end end)
+        _G.holdLink(page:GetPropertyChangedSignal("Visible"):Connect(S.libraryLook))
+        noteTask(function() while true do task.wait(15); if S.closed then return end; pcall(S.libraryLook) end end)
     end
 end
 do
@@ -11946,15 +11946,15 @@ end
 end)()
 ;(function()
     local ps = Pages.Settings
-    SecH(ps, "Look", -2)
-    _, ui.uiSizeSliderApi = MkSldr(ps, "UI Size", 1, 15, S.uiSizeLevel, -1, function(v) S.uiSizeLevel = v; applyScale() end)
+    groupTitle(ps, "Look", -2)
+    _, ui.uiSizeSliderApi = addSlider(ps, "UI Size", 1, 15, S.uiSizeLevel, -1, function(v) S.uiSizeLevel = v; resizeAll() end)
     ui.buildLook(ps)
-    SecH(ps, "Config", 4)
+    groupTitle(ps, "Config", 4)
     local cfgFolder = _G.CFGSAVES or "Scrap's Mediocre Hub/Saved Configs"
     local HttpSvc   = game:GetService("HttpService")
     local function cfgFile(path) return tostring(path or ""):match("[^/\\]+$") or "" end
     local function cfgStem(file) return (file:gsub("%.[jJ][sS][oO][nN]$", "")) end
-    local function ConfigDisplayName(path)
+    local function presetTitle(path)
         local stem = cfgStem(cfgFile(path))
         local name = stem:match("^%l%l%l_(.+)$") or stem
         return name ~= "" and name or "Unnamed", name ~= stem
@@ -11963,35 +11963,35 @@ end)()
         local safe = tostring(name or "default"):gsub("[^%w_%-]", "_"):sub(1, 32)
         return safe ~= "" and safe or "default"
     end
-    local function ReadConfigEntries()
+    local function listPresets()
         local out = {}
         if not listfiles then return out end
         local ok, files = pcall(listfiles, cfgFolder)
         for _, path in ipairs(ok and type(files) == "table" and files or {}) do
             path = tostring(path)
             if path:lower():sub(-5) == ".json" then
-                local name, tagged = ConfigDisplayName(path)
+                local name, tagged = presetTitle(path)
                 if name ~= "index" or cfgFile(path):sub(1, 4) == "smb_" then out[#out + 1] = { name = name, source = path, tagged = tagged } end
             end
         end
         table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
         return out
     end
-    local function CfgFilename(name)
+    local function presetFile(name)
         local safe = cfgSafe(name)
         local mine = cfgFolder .. "/smb_" .. safe .. ".json"
         if isfile and isfile(mine) then return mine end
-        for _, e in ipairs(ReadConfigEntries()) do if e.tagged and e.name == safe then return e.source end end
+        for _, e in ipairs(listPresets()) do if e.tagged and e.name == safe then return e.source end end
         return mine
     end
-    local function FindConfigEntry(name)
-        for _, e in ipairs(ReadConfigEntries()) do if e.name == name then return e end end
+    local function presetByName(name)
+        for _, e in ipairs(listPresets()) do if e.name == name then return e end end
         return nil
     end
-    local function ReadConfigData(name, picked)
-        local file = CfgFilename(name)
+    local function loadPreset(name, picked)
+        local file = presetFile(name)
         if not (isfile and isfile(file)) then
-            local e = picked and picked.name == name and picked or FindConfigEntry(name)
+            local e = picked and picked.name == name and picked or presetByName(name)
             file = e and e.source or file
         end
         if file:match("^%a+://") then return false, nil end
@@ -12017,7 +12017,7 @@ do
     Book.note("uiSizeLevel", "UI Size", function() return S.uiSizeLevel or 5 end, function(v)
         S.uiSizeLevel = math.clamp(math.floor((tonumber(v) or 5) + 0.5), 1, 15)
         ui.uiSizeSliderApi.SetValue(S.uiSizeLevel)
-        applyScale()
+        resizeAll()
     end, "number")
     Book.note("extras", nil, function() return S.extraSnap() end, function(t) S.extraLoad(t) end, "table")
     Book.note("webhookLinks", nil, function() if S.whSnap then return S.whSnap() end return S.whPending end, function(t)
@@ -12058,9 +12058,9 @@ do
             end
         elseif words == "cards" then
             local seen = {}
-            for _, c in ipairs(P.cc) do local l = S.cardDisplayName(c.name):lower(); seen[l] = (seen[l] or 0) + 1 end
+            for _, c in ipairs(P.cc) do local l = S.toonCardTitle(c.name):lower(); seen[l] = (seen[l] or 0) + 1 end
             for _, c in ipairs(P.cc) do
-                local label, short = S.cardDisplayName(c.name), S.cardTierLabel(c.name)
+                local label, short = S.toonCardTitle(c.name), S.cardTierLabel(c.name)
                 d.add(c.name, seen[label:lower()] > 1 and label .. " (" .. short .. ")" or label)
             end
             for _, c in ipairs(P.cc) do
@@ -12095,7 +12095,7 @@ do
         return out
     end
 
-    function S.cfgLabelize(snap)
+    function S.presetToWords(snap)
         local out = {}
         for key, v in pairs(snap) do
             local e = Book.by[key]
@@ -12103,7 +12103,7 @@ do
         end
         return out
     end
-    function S.cfgNormalize(data)
+    function S.tidyPreset(data)
         if type(data) ~= "table" then return data end
         local by, out = {}, {}
         for _, e in ipairs(Book.all) do by[e.name] = e.key end
@@ -12148,7 +12148,7 @@ do
         local pad = ("  "):rep(depth)
         return a .. "\n" .. pad .. "  " .. table.concat(parts, ",\n" .. pad .. "  ") .. "\n" .. pad .. z
     end
-    function S.cfgEncode(root)
+    function S.packPreset(root)
         local rank = {}
         Book.named = {}
         for i, e in ipairs(Book.all) do rank[e.name], Book.named[e.name] = i, e end
@@ -12163,7 +12163,7 @@ do
     function snapshot(old)
         return S.masterySnap(S.gateBypass(function()
             local t = {}
-            for k, v in pairs(old and S.cfgNormalize(old) or {}) do
+            for k, v in pairs(old and S.tidyPreset(old) or {}) do
                 local e = Book.by[k]
                 if e and e.kind == "switch" and e.read() == nil or not e and isR and k ~= "_deleted" then t[k] = v end
             end
@@ -12174,14 +12174,14 @@ do
     end
     local KIND = { switch = "boolean", table = "table" }
     function applyConfig(data)
-        data = S.cfgNormalize(data)
+        data = S.tidyPreset(data)
         if data.autoEnabled == true then data.autoDistract = false end
         local fine, done = true, 0
         if isR then
             table.clear(carried)
             for k, v in pairs(data) do if Book.by[k] == nil and k ~= "_deleted" then carried[k] = v end end
         end
-        S.applyConfigGuarded(function()
+        S.loadPresetSafely(function()
             S.gateBypass(function()
                 for _, e in ipairs(Book.all) do
                     local v = data[e.key]
@@ -12198,7 +12198,7 @@ do
     end
     S.cfgSnapshot, S.cfgApply = snapshot, applyConfig
 end
-    if game.PlaceId ~= P.fid and game.PlaceId ~= P.rid then DescL(ps, "Configs can be saved and loaded in the lobby and in a run, not in this place.", 6)
+    if game.PlaceId ~= P.fid and game.PlaceId ~= P.rid then helpText(ps, "Configs can be saved and loaded in the lobby and in a run, not in this place.", 6)
     else
         local infoPath = (cfgFolder:match("^(.*)/[^/]*$") or "Scrap's Mediocre Hub") .. "/ConfigInfo.json"
         local cfgInfo = {}
@@ -12276,7 +12276,7 @@ end
             return c.n
         end
         local pickedEntry
-        local function RebuildConfigList()
+        local function redrawPresets()
             for _, ch in ipairs(_q.GetChildren(cfgListFrame)) do
                 if not _q.IsA(ch, "UIListLayout") and ch.Name ~= "EmptyLbl" then
                     ch:Destroy()
@@ -12284,7 +12284,7 @@ end
             end
             table.clear(cfgRows); table.clear(cfgKnown)
             local entries, taken, spot = {}, {}, {}
-            for _, e in ipairs(ReadConfigEntries()) do
+            for _, e in ipairs(listPresets()) do
                 local safe = cfgSafe(e.name)
                 e.brought = cfgInfo.brought[safe] == "brought"
                 e.used = safe == cfgInfo.used
@@ -12293,7 +12293,7 @@ end
                     spot[safe] = #entries + 1
                     entries[spot[safe]] = e
                     cfgKnown[safe] = e.name
-                elseif cfgFile(CfgFilename(e.name)) == cfgFile(e.source) then
+                elseif cfgFile(presetFile(e.name)) == cfgFile(e.source) then
                     entries[spot[safe]] = e
                     cfgKnown[safe] = e.name
                 end
@@ -12359,8 +12359,8 @@ end
             cfgBox.Size = UDim2.new(1, 0, 0, shown == 0 and 56 or math.floor(math.min(shown, 5.5) * (rowH + 4)) + (shown < 6 and 8 or 6))
             cfgPaint()
         end
-        S.cfgRebuild = RebuildConfigList
-        RebuildConfigList()
+        S.cfgRebuild = redrawPresets
+        redrawPresets()
 
         local HOMEDIR = cfgFolder:match("^(.*)/[^/]*$") or "Scrap's Mediocre Hub"
         local LOBBY, RUN = P.rid, P.fid
@@ -12372,11 +12372,11 @@ end
         end
         local waiting = false
         local function useConfig(name, data)
-            if ui.isVoting() then
+            if ui.votingOpen() then
                 if waiting then ui.Notify("A config is already waiting to be loaded!", true); return end
                 waiting = true
                 ui.Notify("Waiting for game to start.")
-                while ui.isVoting() do task.wait(0.5) end
+                while ui.votingOpen() do task.wait(0.5) end
                 task.wait(0.3)
                 waiting = false
             end
@@ -12406,7 +12406,7 @@ end
                 return ok
             end
             local function playing()
-                local ok, _, own = pcall(_G.EffToon)
+                local ok, _, own = pcall(_G.countingToon)
                 return ok and type(own) == "string" and own ~= "" and own or nil
             end
             local function switches()
@@ -12436,7 +12436,7 @@ end
             local last, quiet = nil, 0
             local function look()
                 if S.cfgApplying or T.starting then last = nil return end
-                if ui.isVoting() then last, quiet = nil, os.clock() + 1.5 return end
+                if ui.votingOpen() then last, quiet = nil, os.clock() + 1.5 return end
                 if os.clock() < quiet then return end
                 local toon = playing()
                 if not T.on or not toon then last = nil return end
@@ -12459,7 +12459,7 @@ end
                 last = now
             end
             T.look, T.switches = look, switches
-            local _, per = MkTog(ps, "Settings per Toon", T.on, 13.8)
+            local _, per = addSwitch(ps, "Settings per Toon", T.on, 13.8)
             per.OnChanged(function(v)
                 if T.on == v then return end
                 T.on, T.seen, last = v, nil, nil
@@ -12481,13 +12481,13 @@ end
                 for slot, a in pairs(auto) do a.enabled, a.name = d[slot].enabled == true, tostring(d[slot].name or "") end
             end)
             S.cfgAuto = auto
-            local function store() keep("AutoStartConfig.json", HttpSvc:JSONEncode(auto)); RebuildConfigList() end
+            local function store() keep("AutoStartConfig.json", HttpSvc:JSONEncode(auto)); redrawPresets() end
             local function slotRow(slot, title, at)
                 local a, tog, menu = auto[slot], nil, nil
-                _, tog = MkTog(ps, title, a.enabled, at)
+                _, tog = addSwitch(ps, title, a.enabled, at)
                 menu = S.mkDropdown(ps, slot == "lobby" and "Config for the lobby" or "Config for runs", at + 0.5, function()
                     local o = { { "", "None" } }
-                    for _, e in ipairs(ReadConfigEntries()) do o[#o + 1] = { e.name, S.cfgPretty(e.name) } end
+                    for _, e in ipairs(listPresets()) do o[#o + 1] = { e.name, S.cfgPretty(e.name) } end
                     return o
                 end, function() return a.name end, function(name)
                     a.name = name
@@ -12495,7 +12495,7 @@ end
                     store()
                 end)
                 tog.OnChanged(function(v)
-                    if v and not ReadConfigData(a.name) then
+                    if v and not loadPreset(a.name) then
                         ui.Notify(a.name == "" and "Pick a saved config first." or "Config not found: " .. a.name, true)
                         tog.SetState(false)
                         return
@@ -12506,15 +12506,15 @@ end
             end
             if inLobby then slotRow("lobby", "Auto Start Config (Lobby)", 12) end
             slotRow("run", "Auto Start Config (Run)", 13)
-            RebuildConfigList()
+            redrawPresets()
             local now = auto[inLobby and "lobby" or "run"]
             if now.enabled and now.name ~= "" then
                 S.toonSet.starting = inRun
-                regSpawn(function()
+                noteTask(function()
                     task.wait(2)
                     for _ = 1, 30 do if _q.FindFirstChild(workspace, "Info") then break end task.wait(0.5) end
                     if inRun and S.toonSet.knows() then S.toonSet.starting = false return end
-                    local found, data = ReadConfigData(now.name)
+                    local found, data = loadPreset(now.name)
                     if not found then S.toonSet.starting = false; ui.Notify("Auto start config not found: " .. now.name, true); return end
                     local went, used = pcall(useConfig, now.name, data)
                     S.toonSet.starting = false
@@ -12548,7 +12548,7 @@ end
             return ok, "Your executor did not take the script for later."
         end
         S.autoRunAgain = recall("AutoRunAgain.flag") == "1"
-        local _, again = MkTog(ps, "Auto Run Script Again", S.autoRunAgain, 14)
+        local _, again = addSwitch(ps, "Auto Run Script Again", S.autoRunAgain, 14)
         again.OnChanged(function(v)
             S.autoRunAgain = v
             keep("AutoRunAgain.flag", v and "1" or "0")
@@ -12561,9 +12561,9 @@ end
                 Text = "Auto Run is set up to download the script from " .. tostring(S.Core.Safe.host(address)) .. " and run it after every teleport, without asking again. Whoever controls that address controls what runs.",
                 Buttons = { { "Cancel", "ghost" }, { "Allow this address", "danger", function() S.Core.Safe.trust("autorun", address); again.SetState(true) end } } })
         end)
-        _G.TrackConn(plr.OnTeleport:Connect(function(state) if state == Enum.TeleportState.Started and S.autoRunAgain then runLater() end end))
+        _G.holdLink(plr.OnTeleport:Connect(function(state) if state == Enum.TeleportState.Started and S.autoRunAgain then runLater() end end))
         if S.autoRunAgain then
-            regSpawn(function()
+            noteTask(function()
                 task.wait(3)
                 local ok, why = runLater()
                 if not ok then ui.Notify(why == "ask" and "Auto Run waits for your OK: switch it off and on again to allow its web address." or why, true) end
@@ -12571,7 +12571,7 @@ end
         end
 
         S.autoReconnect = recall("AutoReconnect.flag") == "1"
-        local _, back = MkTog(ps, "Auto Reconnect", S.autoReconnect, 14.5)
+        local _, back = addSwitch(ps, "Auto Reconnect", S.autoReconnect, 14.5)
         back.OnChanged(function(v) S.autoReconnect = v; keep("AutoReconnect.flag", v and "1" or "0") end)
         local function lost()
             local ok, text = pcall(function() return game:GetService("GuiService"):GetErrorMessage() end)
@@ -12596,46 +12596,46 @@ end
         S.chatUI({ tab = tabs.Chat })
         S.libraryUI(Pages.Library, {
             tab = tabs.Library,
-            snap = function() local t = S.cfgLabelize(snapshot()); t.webhookLinks = nil; return t end,
-            file = CfgFilename,
-            rebuild = RebuildConfigList,
+            snap = function() local t = S.presetToWords(snapshot()); t.webhookLinks = nil; return t end,
+            file = presetFile,
+            rebuild = redrawPresets,
             load = function(clean)
-                if ui.isVoting() then ui.Notify("Saved. Load it under Settings once the game has started."); return end
+                if ui.votingOpen() then ui.Notify("Saved. Load it under Settings once the game has started."); return end
                 local fine = applyConfig(clean)
                 ui.Notify(fine and "Config loaded." or "Loaded, but some settings failed.", not fine)
             end,
         })
         saveBtn.MouseButton1Click:Connect(function()
             local name = nameBox.Text
-            local file = CfgFilename(name)
+            local file = presetFile(name)
             if S.rude and S.rude(name) and not (isfile and isfile(file)) then ui.Notify("No swearing in config names. Pick another one.", true); return end
-            local _, before = ReadConfigData(name, pickedEntry)
+            local _, before = loadPreset(name, pickedEntry)
             pickedEntry = nil
-            local ok = pcall(function() S.cfgWrite(file, S.cfgEncode(S.cfgLabelize(snapshot(before)))) end)
+            local ok = pcall(function() S.cfgWrite(file, S.packPreset(S.presetToWords(snapshot(before)))) end)
             if ok then S.cfgMark(name, true) end
             ui.Notify(ok and "Saved " .. name .. "." or "Could not save that config.", not ok, ok and cGr or cRd)
         end)
         loadBtn.MouseButton1Click:Connect(function()
             local name = nameBox.Text
-            local found, data = ReadConfigData(name, pickedEntry)
+            local found, data = loadPreset(name, pickedEntry)
             if not found then ui.Notify("Could not load config.", true); return end
             local used, fine = useConfig(name, data)
             if used then ui.Notify(fine and "Config loaded." or "Config loaded, but some settings failed.", not fine, fine and cGr or cRd) end
         end)
         refreshBtn.MouseButton1Click:Connect(function()
-            pickedEntry = FindConfigEntry(nameBox.Text)
-            RebuildConfigList()
+            pickedEntry = presetByName(nameBox.Text)
+            redrawPresets()
             ui.Notify("Configs refreshed.")
         end)
         deleteBtn.MouseButton1Click:Connect(function()
             local name = nameBox.Text
-            local file = pickedEntry and pickedEntry.name == name and pickedEntry.source or CfgFilename(name)
+            local file = pickedEntry and pickedEntry.name == name and pickedEntry.source or presetFile(name)
             if name == "" or not (isfile and isfile(file)) then return end
             Win:Dialog({ Title = "Delete this config?", Icon = "trash-2", Danger = true, Text = "\"" .. name .. "\" will be deleted from your saved configs. This can't be undone.",
                 Buttons = { { "Cancel" }, { "Delete", "danger", function()
                     if not pcall(function() if delfile then delfile(file) else writefile(file, "{\"_deleted\":true}") end end) then ui.Notify("Could not delete that config.", true); return end
                     pickedEntry = nil
-                    RebuildConfigList()
+                    redrawPresets()
                     ui.Notify("Deleted " .. name .. ".")
                 end } } })
         end)
@@ -12655,11 +12655,11 @@ local LOGS = { { "floor", "Log Floor", "Floor" }, { "items", "Log Floor Items", 
 local WH = { url = "", separate = {}, running = false, wants = {}, name = "" }
 local NF = { wants = {} }
 local main = Book.list(pw, "Webhook Logging", 2, "Webhook_Logging")
-local _, startTog = MkTog(main, "Start Webhook Logging", false, 1)
+local _, startTog = addSwitch(main, "Start Webhook Logging", false, 1)
 local urlBox = Scrap.Input({ Parent = main, Name = "WebhookUrlFrame", Order = 2, Icon = "link", Placeholder = "Paste webhook URL here..." })
 urlBox.Name = "WebhookUrlBox"
-local _, anon = MkTog(main, "Anonymous Mode", false, 3)
-local _, alias = MkTog(main, "Custom Username Mode", false, 4)
+local _, anon = addSwitch(main, "Anonymous Mode", false, 3)
+local _, alias = addSwitch(main, "Custom Username Mode", false, 4)
 anon.OnChanged(function(v) if v and alias.GetState() then alias.SetState(false) end end)
 alias.OnChanged(function(v) if v and anon.GetState() then anon.SetState(false) end end)
 local nameBox = Scrap.Input({ Parent = main, Name = "CustomUsernameFrame", Order = 5, Icon = "user", Placeholder = "Type a custom username..." })
@@ -12673,7 +12673,7 @@ local function switches(title, at, name, wants, last)
     local list = Book.list(pw, title, at, name)
     for i, l in ipairs(LOGS) do
         if i <= last then
-            local _, t = MkTog(list, l[2], false, i)
+            local _, t = addSwitch(list, l[2], false, i)
             t.OnChanged(function(v) wants[l[1]] = v end)
         end
     end
@@ -12800,7 +12800,7 @@ end
 local function tell(key, make, card)
     if make and NF.wants[key] then note(make("You")) end
     if not (WH.running and WH.wants[key]) then return end
-    regSpawn(function()
+    noteTask(function()
         task.wait(0.7)
         if not WH.running then return end
         local c, above = safely(card, who())
@@ -12825,7 +12825,7 @@ local function span(t)
     local h, m = math.floor(t / 3600), math.floor(t / 60) % 60
     return (h > 0 and h .. "h " or "") .. ((h > 0 or m > 0) and m .. "m " or "") .. t % 60 .. "s"
 end
-function S.twistedLogName(raw)
+function S.twistedTitle(raw)
     return raw == "TwistedDessa" and "Dessa" or raw == "TwistedDioda" and "Dioda" or (raw:gsub("Monster$", ""))
 end
 local RAW = {}
@@ -12841,14 +12841,14 @@ local function onShelf(shop, open)
     local out = {}
     for i = 1, 3 do
         local slot = shop and _q.FindFirstChild(shop, "Slot" .. i)
-        for _, o in ipairs(slot and _q.GetChildren(slot) or {}) do if open(o) then out[#out + 1] = S.itemDisplayName(o.Name); RAW[out[#out]] = o.Name end end
+        for _, o in ipairs(slot and _q.GetChildren(slot) or {}) do if open(o) then out[#out + 1] = S.itemTitle(o.Name); RAW[out[#out]] = o.Name end end
     end
     return out
 end
 local LOOK = {
     items = function() return inRooms("Items", function(o) 
         if o.Name == "GigiHoard" then return nil end
-        local n = S.itemDisplayName(o.Name)
+        local n = S.itemTitle(o.Name)
         RAW[n] = o.Name
         return n
     end) end,
@@ -12856,8 +12856,8 @@ local LOOK = {
         return inRooms("Monsters", function(o)
             local known = P.mons[o.Name]
             local yes = known and not known.isGrab
-            if not known and _q.IsA(o, "Model") then local ok, r = pcall(P.iumo, o); yes = ok and r end
-            local n = yes and S.twistedLogName(o.Name) or nil
+            if not known and _q.IsA(o, "Model") then local ok, r = pcall(P.isUnknownTwisted, o); yes = ok and r end
+            local n = yes and S.twistedTitle(o.Name) or nil
             if n then RAW[n] = o.Name end
             return n
         end)
@@ -12937,7 +12937,7 @@ end
 local function myBag()
     if not (S.bag and S.pockets) then return nil end
     local l, any = {}, false
-    for i, s in pairs(S.pockets(S.bag())) do any = true; l[#l + 1] = { i, s.item and S.itemDisplayName(s.item) or "empty" } end
+    for i, s in pairs(S.pockets(S.bag())) do any = true; l[#l + 1] = { i, s.item and S.itemTitle(s.item) or "empty" } end
     table.sort(l, function(a, b) return a[1] < b[1] end)
     for i, x in ipairs(l) do l[i] = x[2] end
     return any and table.concat(l, "\n") or nil
@@ -12951,7 +12951,7 @@ local function thisRun()
 end
 local function signed(name, card)
     local toon
-    pcall(function() toon = _G.EffToon() end)
+    pcall(function() toon = _G.countingToon() end)
     card.by = name .. (type(toon) == "string" and toon ~= "" and " as " .. toon or "")
     card.foot = "Scrap's Mediocre Hub, " .. span(workspace.DistributedGameTime) .. " on this server"
     return card
@@ -13102,7 +13102,7 @@ local function report(keys, titles, going, headline, card)
     local any = false
     for _, k in ipairs(keys) do any = any or wanted(k) end
     if not any then return end
-    regSpawn(function()
+    noteTask(function()
         local found = {}
         for _ = 1, 12 do
             task.wait(1)
@@ -13199,7 +13199,7 @@ watch(function() local h = hum(); return h ~= nil and h.Health <= 0 end, functio
     tell("death", nil, function(name) return CARD.death(name, floor, total, server) end)
 end)
 local testAt = -9
-MkAct(main, "Send Test Message", 6).MouseButton1Click:Connect(function()
+addButton(main, "Send Test Message", 6).MouseButton1Click:Connect(function()
     if WH.url == "" then ps(sErr); ui.Notify("Paste your webhook link in the box first.", true); return end
     if os.clock() - testAt < 3 then return end
     local function go()
@@ -13648,7 +13648,7 @@ end
     S.monitor = M
     for _, k in ipairs(KINDS) do M.run[k[1]], M.floor[k[1]] = 0, 0 end
     local function nice(raw) return (raw:gsub("Monster$", ""):gsub("(%l)(%u)", "%1 %2")) end
-    local function rooms(name) return S.roomChild and S.roomChild(name) end
+    local function rooms(name) return S.inRoom and S.inRoom(name) end
     local function kids(name) local f = rooms(name); return f and _q.GetChildren(f) or {} end
     local function val(o, n) local x = o and _q.FindFirstChild(o, n); return x and x.Value end
     local function mpos(m) local p = _q.FindFirstChild(m, "HumanoidRootPart") or _q.IsA(m, "Model") and m.PrimaryPart; return p and p.Position end
@@ -13722,7 +13722,7 @@ end
                 local n, d = nice(m.Name), (p - root.Position).Magnitude
                 if d < 160 and d < (e.d[n] or math.huge) then e.d[n], e.mp[n], e.raw[n], e.at[n] = math.floor(d), p, m.Name, _q.GetAttribute(m, "Attacking") == true end
                 local cv = _q.FindFirstChild(m, "ChasingValue")
-                if cv and _q.IsA(cv, "ObjectValue") and cv.Value ~= nil then if S.isMe(cv.Value) then e.me[n] = true else e.oth[n] = true end end
+                if cv and _q.IsA(cv, "ObjectValue") and cv.Value ~= nil then if S.isLocalPerson(cv.Value) then e.me[n] = true else e.oth[n] = true end end
             end
         end
         for _, t in ipairs(_G.TendrilCache or {}) do
@@ -13909,7 +13909,7 @@ end
         pcall(function() c.ice = _q.GetAttribute(info, "IcedOverFloor") == true end)
         pcall(function() if not S.infStamina then c.stam = P.gcs() end end)
         pcall(function() c.left = M.blocker() end)
-        pcall(function() c.elev = math.floor(flat(S.realElevBase().Position, me)) end)
+        pcall(function() c.elev = math.floor(flat(S.trueLiftFloor().Position, me)) end)
         pcall(function()
             local d = math.huge
             for _, list in ipairs({ _G.TendrilCache or {}, S.elevTenSpawn or {} }) do
@@ -14263,7 +14263,7 @@ end
         M.floorNo, M.floorT = f, now
         for _, k in ipairs(KINDS) do M.floor[k[1]] = 0 end
     end
-    regSpawn(function()
+    noteTask(function()
         local last, drawn = os.clock(), 0
         while ScreenGui.Parent and not S.closed do
             task.wait(0.2)
@@ -14423,7 +14423,7 @@ do
         local function latest(k) for i = #log, 1, -1 do if log[i].k == k then return log[i] end end end
         local function hearts() local h = plr.Character and _q.FindFirstChildOfClass(plr.Character, "Humanoid"); return h and h.Health or 0 end
         local function panic() local i = _q.FindFirstChild(workspace, "Info"); local p = i and _q.FindFirstChild(i, "Panic"); return p ~= nil and p.Value == true end
-        local function kids(n) local f = S.roomChild and S.roomChild(n); return f and _q.GetChildren(f) or {} end
+        local function kids(n) local f = S.inRoom and S.inRoom(n); return f and _q.GetChildren(f) or {} end
         local function twisteds()
             local l, seen = {}, {}
             if floorNow() > 0 then for _, m in ipairs(kids("Monsters")) do local x = m.Name:gsub("Monster$", ""):gsub("(%l)(%u)", "%1 %2"); if not seen[x] then seen[x] = true; l[#l + 1] = x end end end
@@ -15981,7 +15981,7 @@ end
     function hub.tip(h) return Scrap.TipFor(h.x.label.Text, h.x.row) end
     function hub.items()
         local l = {}
-        for _, x in ipairs(P.gis().slotData) do if x ~= "None" then l[#l + 1] = S.itemDisplayName and S.itemDisplayName(x) or x end end
+        for _, x in ipairs(P.gis().slotData) do if x ~= "None" then l[#l + 1] = S.itemTitle and S.itemTitle(x) or x end end
         return l
     end
     function hub.configs()
@@ -16000,7 +16000,7 @@ end
     else mark = { k = "run", id = run, job = game.JobId, at = os.time() }; add(mark) end
 
     local near = {}
-    regSpawn(function()
+    noteTask(function()
         while ScreenGui.Parent do
             task.wait(0.1)
             pcall(function()
@@ -16056,7 +16056,7 @@ end
             local d0 = v - hp
             hp = v
             if not ScreenGui.Parent then return end
-            if ui.isVoting() or (S.hitsGraceUntil and tick() < S.hitsGraceUntil) then return end
+            if ui.votingOpen() or (S.hitsGraceUntil and tick() < S.hitsGraceUntil) then return end
             if d0 <= -0.5 then
                 writing = os.clock()
                 task.wait(0.12)
@@ -16088,7 +16088,7 @@ end
         end)
         hum.Died:Connect(function() task.wait(0.3); if ScreenGui.Parent then died() end end)
     end
-    regSpawn(function()
+    noteTask(function()
         while ScreenGui.Parent do
             local hum = plr.Character and _q.FindFirstChildOfClass(plr.Character, "Humanoid")
             if hum and hum ~= bound and hum.Health > 0 then bind(hum) end
@@ -16211,7 +16211,7 @@ end)()
         end
         local greeted, greetedOn = -1e9, nil
         local t0 = os.clock()
-        regSpawn(function()
+        noteTask(function()
             while ScreenGui.Parent do
                 Win:SetLive(S.autoEnabled == true)
                 pcall(function()
@@ -16284,7 +16284,7 @@ end)()
 end)()
 _G.P2 = { ui = ui, ScreenGui = ScreenGui, Pages = Pages }
 end
-local function part3(...)
+local function buildFarm(...)
 _G.Part3Done = nil
 _G.ownParts = {
     ballpart = true, farpadpart = true, encounterpadpart = true, dangerzonepart = true, smb_farpadpart = true, smb_encounterpadpart = true, smb_dangerzonepart = true,
@@ -16295,14 +16295,14 @@ local P2 = _G.P2
 if not P2 then
     return
 end
-local function regSpawn(fn, ...)
+local function noteTask(fn, ...)
     local thread = task.spawn(fn, ...)
-    _G.TrackThread(thread)
+    _G.holdTask(thread)
     return thread
 end
-local function regC(signal, fn)
+local function noteLink(signal, fn)
     local link = signal:Connect(fn)
-    _G.TrackConn(link)
+    _G.holdLink(link)
     return link
 end
 do
@@ -16313,16 +16313,16 @@ local R = {}
 for name, tool in pairs(P) do R[name] = tool end
 R.ui = P2.ui
 pcall(function()
-    if _G.NCEnsure and _G.NCEnsure() then
-        _G.NCSet("act", function(self, m)
+    if _G.ghostWalkOn and _G.ghostWalkOn() then
+        _G.setGhostWalk("act", function(self, m)
             return typeof(self) == "Instance" and self.Name == "AntiCheatTrigger"
         end)
     end
 end)
 local Plrs, plr, rs, Th, S = R.Plrs, R.plr, R.rs, R.Th, R.S
 local nc, nCBypass, nCRestore = R.nc, R.nCBypass, R.nCRestore
-function S.regGame(fn, ...)
-    if not R.isR then return regSpawn(fn, ...) end
+function S.noteGameLink(fn, ...)
+    if not R.isR then return noteTask(fn, ...) end
     return nil
 end
 function S.keepOn(name, clean, fn)
@@ -16350,10 +16350,10 @@ local function ask(fn, ...)
     return fine and yes and true or false
 end
 local function hunted()
-    return S.shActive or S.shFleeing or S.encounterActive or ask(S.IsPanicActive) or ask(S.seenNow, true)
+    return S.shActive or S.shFleeing or S.encounterActive or ask(S.panicRunning) or ask(S.isSeenNow, true)
 end
-local function occupied() return hunted() or S.pickingUp or S.tenPushBusy or ask(S.shBusy) end
-local function handAt(pos) return S.tenThreatAt ~= nil and S.tenThreatAt(pos) or false end
+local function occupied() return hunted() or S.pickingUp or S.tenPushBusy or ask(S.hideIsBusy) end
+local function handAt(pos) return S.tendrilDangerAt ~= nil and S.tendrilDangerAt(pos) or false end
 local function busyFor(t) S.ichUntil = tick() + (t or 2.5) end
 local function me()
     local body = plr.Character
@@ -16362,7 +16362,7 @@ local function me()
     return nil
 end
 local function flat(v) return Vector3.new(v.X, 0, v.Z) end
-local function halt() if not S.shFleeing then pcall(S.shVelStop) end end
+local function halt() if not S.shFleeing then pcall(S.hideVelocityEnd) end end
 local toldAt = -99
 local function tell(text)
     if tick() - toldAt < 20 then return end
@@ -16375,7 +16375,7 @@ local function eyes(...)
     rp.FilterType, rp.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { ... }
     return rp
 end
-local function groundAt(rp, x, z, top, low)
+local function floorHeightAt(rp, x, z, top, low)
     for _ = 1, 5 do
         local hit = _q.Raycast(workspace, Vector3.new(x, top, z), Vector3.new(0, low - top, 0), rp)
         if not hit then return nil end
@@ -16389,8 +16389,8 @@ local function groundAt(rp, x, z, top, low)
 end
 local function seatFor(root, target, ignore)
     local rp, from = eyes(root.Parent, ignore), root.Position
-    local mine = groundAt(rp, from.X, from.Z, from.Y + 2, from.Y - ROAD.DOWN)
-    local floor = groundAt(rp, target.X, target.Z, math.max(target.Y, from.Y) + ROAD.UP, target.Y - 6)
+    local mine = floorHeightAt(rp, from.X, from.Z, from.Y + 2, from.Y - ROAD.DOWN)
+    local floor = floorHeightAt(rp, target.X, target.Z, math.max(target.Y, from.Y) + ROAD.UP, target.Y - 6)
     if not floor then
         if target.Y < from.Y - ROAD.DOWN then return nil, "it is below the floor with nothing under it" end
         return target
@@ -16402,12 +16402,12 @@ end
 
 local SIDES = { { 1, 0, 5 }, { -1, 0, 5 }, { 0, 1, 5 }, { 0, -1, 5 }, { 1, 1, 7 }, { 1, -1, 7 }, { -1, 1, 7 }, { -1, -1, 7 } }
 local function plan(from, to, body)
-    if S.errandUnsafeAt(from, ROAD.KEEP, true) then return nil, "a Twisted is next to you", true end
+    if S.tripRiskAt(from, ROAD.KEEP, true) then return nil, "a Twisted is next to you", true end
     local hands, step = {}, ROAD.STEP
-    for _, h in ipairs(S.tenHazards and S.tenHazards(nil) or {}) do
+    for _, h in ipairs(S.tendrilDangers and S.tendrilDangers(nil) or {}) do
         if math.abs(h.Y - from.Y) > 40 or flat(h - from).Magnitude > ROAD.HAND then hands[#hands + 1] = h end
     end
-    local function held(x, z) return #hands > 0 and S.tenMargin ~= nil and S.tenMargin(x, z, from.Y, hands, ROAD.HAND) < 0 end
+    local function held(x, z) return #hands > 0 and S.tendrilSafetyGap ~= nil and S.tendrilSafetyGap(x, z, from.Y, hands, ROAD.HAND) < 0 end
     if held(to.X, to.Z) then return nil, "a tendril is near the target" end
     local ti, tj = math.round((to.X - from.X) / step), math.round((to.Z - from.Z) / step)
     if math.max(math.abs(ti), math.abs(tj)) > 1500 then return nil, "it is too far away" end
@@ -16420,7 +16420,7 @@ local function plan(from, to, body)
         local v = known[k]
         if v ~= nil then return v end
         local x, z = from.X + i * step, from.Z + j * step
-        v = i == 0 and j == 0 or groundAt(rp, x, z, top, low) ~= nil and not held(x, z) and not S.errandUnsafeAt(Vector3.new(x, from.Y, z), ROAD.KEEP, false)
+        v = i == 0 and j == 0 or floorHeightAt(rp, x, z, top, low) ~= nil and not held(x, z) and not S.tripRiskAt(Vector3.new(x, from.Y, z), ROAD.KEEP, false)
         known[k] = v
         looks += 1
         if looks % 60 == 0 then task.wait() end
@@ -16501,13 +16501,13 @@ local function plan(from, to, body)
 end
 local function shut(here, way, leg)
     local hands, a, fresh = {}, here, true
-    for _, h in ipairs(S.tenHazards and S.tenHazards(nil) or {}) do if math.abs(h.Y - here.Y) > 40 or flat(h - here).Magnitude > ROAD.HAND then hands[#hands + 1] = h end end
+    for _, h in ipairs(S.tendrilDangers and S.tendrilDangers(nil) or {}) do if math.abs(h.Y - here.Y) > 40 or flat(h - here).Magnitude > ROAD.HAND then hands[#hands + 1] = h end end
     for n = leg, #way do
         local b = Vector3.new(way[n].X, here.Y, way[n].Z)
         local parts = math.max(1, math.ceil((b - a).Magnitude / ROAD.STEP))
         for s = 1, parts do
             local p = a:Lerp(b, s / parts)
-            if S.errandUnsafeAt(p, ROAD.KEEP, fresh) or #hands > 0 and S.tenMargin and S.tenMargin(p.X, p.Z, here.Y, hands, ROAD.HAND) < 0 then return true end
+            if S.tripRiskAt(p, ROAD.KEEP, fresh) or #hands > 0 and S.tendrilSafetyGap and S.tendrilSafetyGap(p.X, p.Z, here.Y, hands, ROAD.HAND) < 0 then return true end
             fresh = false
         end
         a = b
@@ -16572,14 +16572,14 @@ local function go(root, hum, trip)
                 if (here - slowPos).Magnitude < 1.5 then return over(false, "stuck") end
                 slowAt, slowPos = now, here
             end
-            S.shVel(root, d.Unit, S.kmSpeed(hum), true, height or start.Y)
+            S.hideVelocity(root, d.Unit, S.allowedPace(hum), true, height or start.Y)
         end
     end
     return over(false, "gone")
 end
 
 local badKey, badAt
-function S.speedTweenTo(root, cf, stop)
+function S.glideAtPace(root, cf, stop)
     if not (root and root.Parent) then return false end
     local hum = _q.FindFirstChildOfClass(root.Parent, "Humanoid")
     local key = math.floor(cf.X / 4) * 1e5 + math.floor(cf.Z / 4)
@@ -16600,27 +16600,27 @@ function S.speedTweenTo(root, cf, stop)
     end
     return false
 end
-function S.errandTravel(root, cf, stop, onLand)
+function S.runTrip(root, cf, stop, onLand)
     if not (root and root.Parent) then return false end
-    if S.icedOver() then
+    if S.floorIsFrozen() then
         root.AssemblyLinearVelocity = Vector3.zero
-        R.TpTo(root, cf)
+        R.warpTo(root, cf)
         return true
     end
     local AD, hum = S.AD, _q.FindFirstChildOfClass(root.Parent, "Humanoid")
-    if hum and AD and AD.saferTravel and AD.mode() == "safer" then
-        local fine, why = AD.saferTravel(root, hum, cf.Position, stop, onLand)
+    if hum and AD and AD.saferTrip and AD.mode() == "safer" then
+        local fine, why = AD.saferTrip(root, hum, cf.Position, stop, onLand)
         if fine then return true elseif why == "abort" or why == "busy" then return false end
     end
-    if S.shWanted then return S.speedTweenTo(root, cf, stop) end
-    R.TpTo(root, cf)
+    if S.shWanted then return S.glideAtPace(root, cf, stop) end
+    R.warpTo(root, cf)
     return true
 end
-function S.errandUnsafeAt(pos, radius, fresh)
-    local fine, near = pcall(S.twistedNearGen, pos, radius, false, fresh)
+function S.tripRiskAt(pos, radius, fresh)
+    local fine, near = pcall(S.twistedByMachine, pos, radius, false, fresh)
     return not fine or near == true
 end
-function S.ichBusy()
+function S.ichorTripBusy()
     return (S.ichUntil or 0) > tick() or (S.ichPriority or S.dessaBusy or S.presentBusy or S.tokenBusy or S.snowBusy) == true
 end
 S.NEARLY = 8
@@ -16629,8 +16629,8 @@ function S.nearlyDone()
     local left = gen and S.FP and S.FP.need(gen)
     return left ~= nil and left ~= false and left <= S.NEARLY
 end
-function S.eventPrioOn() return S.autoPrioritizeEventItems == true and S.autoEnabled == true and not S.nearlyDone() end
-function S.eventPrioBusy() return S.eventPrioOn() and (S.presentBusy or S.tokenBusy or S.pumpkinBusy) == true end
+function S.eventFirstEnabled() return S.autoPrioritizeEventItems == true and S.autoEnabled == true and not S.nearlyDone() end
+function S.eventFirstBusy() return S.eventFirstEnabled() and (S.presentBusy or S.tokenBusy or S.pumpkinBusy) == true end
 
 function S.visitPrompt(root, prompt, pos, o)
     local reach, pressed = prompt.MaxActivationDistance or 10, 0
@@ -16639,7 +16639,7 @@ function S.visitPrompt(root, prompt, pos, o)
     side = side.Magnitude > 0.1 and side.Unit or Vector3.xAxis
     local seat = seatFor(root, pos + side * (o.gap or 4) + Vector3.new(0, 2.5, 0), o.ignore)
     if not seat or (seat - pos).Magnitude > reach - 1.5 then seat = pos + side * 3 end
-    return S.errandTravel(root, CFrame.new(seat) * root.CFrame.Rotation, o.stop, function()
+    return S.runTrip(root, CFrame.new(seat) * root.CFrame.Rotation, o.stop, function()
         if not o.done() and tick() - pressed >= 0.25 and (root.Position - pos).Magnitude <= reach then
             pressed = tick()
             if o.pressed then o.pressed() end
@@ -16659,10 +16659,10 @@ S.Core.every("free ichorling", 0.25, function()
     for _, cage in ipairs(Tags:GetTagged("DessaGoal")) do
         local prompt = cage.Name == "IchorlingCage" and _q.FindFirstChild(cage, "FreeIchorlingPrompt", true)
         if not (prompt and _q.IsA(prompt, "ProximityPrompt")) then continue end
-        S.instantPrompt(prompt)
+        S.makePromptInstant(prompt)
         local key = _q.GetAttribute(cage, "IchorlingOwnerKey")
         if not prompt.Enabled or key ~= nil and tostring(key):match("%d+") ~= id then continue end
-        local pos = S.promptPos(prompt) or _q.GetPivot(cage).Position
+        local pos = S.promptPlace(prompt) or _q.GetPivot(cage).Position
         local c = cages[cage] or { first = tick(), last = -99 }
         cages[cage] = c
         local reach = prompt.MaxActivationDistance or 10
@@ -16671,7 +16671,7 @@ S.Core.every("free ichorling", 0.25, function()
             continue
         end
         S.ichPriority = tick() - c.first < 90
-        if occupied() or S.dessaBusy or (S.dessaClaimT or 0) > tick() or S.errandUnsafeAt(pos, reach + 4, true) or handAt(pos) then return end
+        if occupied() or S.dessaBusy or (S.dessaClaimT or 0) > tick() or S.tripRiskAt(pos, reach + 4, true) or handAt(pos) then return end
         busyFor()
         if tick() - c.last < 1.2 then return end
         local function free() return not (cage.Parent and prompt.Parent and prompt.Enabled) end
@@ -16695,7 +16695,7 @@ local function nextFlask(here)
     for _, f in ipairs(_q.GetChildren(shelf)) do
         local at = FLASK[f.Name] and (passed[f] or 0) < tick() and flaskAt(f)
         local d = at and (at - here).Magnitude
-        if d and (not bestD or d < bestD) and not handAt(at) and not S.errandUnsafeAt(at, 14, bestD == nil) then best, bestAt, bestD = f, at, d end
+        if d and (not bestD or d < bestD) and not handAt(at) and not S.tripRiskAt(at, 14, bestD == nil) then best, bestAt, bestD = f, at, d end
     end
     return best, bestAt
 end
@@ -16716,7 +16716,7 @@ S.Core.every("flasks", 0.2, function()
         local ok, why, near = go(root, hum, { stand = stand, time = stopAt - tick(),
             goal = function() return f.Parent and flaskAt(f) or nil end,
             stop = function() return not f.Parent or flasksOff() end,
-            look = function() return handAt(root.Position) or handAt(at) or S.errandUnsafeAt(at, 14, true) end })
+            look = function() return handAt(root.Position) or handAt(at) or S.tripRiskAt(at, 14, true) end })
         if ok and f.Parent then
             passed[f] = tick() + 1
             local prompt = _q.FindFirstChildWhichIsA(f, "ProximityPrompt", true)
@@ -16750,12 +16750,12 @@ local function kept(seconds, fn)
         return v
     end
 end
-function S.flagTrue(inst, name)
+function S.boolIsTrue(inst, name)
     if not inst then return false end
     local v = _q.FindFirstChild(inst, name)
     return _q.GetAttribute(inst, name) == true or (v ~= nil and _q.IsA(v, "BoolValue") and v.Value)
 end
-function S.isLabsRun() return S.flagTrue(_q.FindFirstChild(workspace, "Info"), "Labs") end
+function S.runIsInLabs() return S.boolIsTrue(_q.FindFirstChild(workspace, "Info"), "Labs") end
 S.dandyOnFloor = kept(0.2, function()
     for _, room in ipairs(rooms()) do
         local mons = _q.FindFirstChild(room, "Monsters")
@@ -16764,7 +16764,7 @@ S.dandyOnFloor = kept(0.2, function()
     return false
 end)
 local settled = {}
-local function roomSettled()
+local function roomIsLoaded()
     for _, room in ipairs(rooms()) do
         if _q.FindFirstChild(room, "Monsters") then
             if settled.room ~= room then settled = { room = room, t = tick() } end
@@ -16801,21 +16801,21 @@ S.fakeElevModels = kept(0.2, function()
     end
     return out
 end)
-function S.hasDandyShop(m)
+function S.storeOnFloor(m)
     for _, x in ipairs(m and { m, _q.FindFirstChild(m, m.Name) } or {}) do
         if _q.FindFirstChild(x, "DandyStore") or _q.FindFirstChild(x, "DandyShop") then return true end
     end
     return false
 end
 local function labsLift()
-    if S.isLabsRun() or not S.dandyOnFloor() then return nil end
+    if S.runIsInLabs() or not S.dandyOnFloor() then return nil end
     local at = rooms()
     at[#at + 1] = _q.FindFirstChild(workspace, "LabsElevatorArea")
     for _, h in ipairs(at) do
         local area = _q.FindFirstChild(h, "FreeArea")
         local m = area and _q.FindFirstChild(area, "LabElevator")
         for _, x in ipairs(m and { _q.FindFirstChild(workspace, "Info") or m, m, area, h } or {}) do
-            if S.flagTrue(x, "LabElevatorPlaced") then return inner(m) end
+            if S.boolIsTrue(x, "LabElevatorPlaced") then return inner(m) end
         end
     end
     return nil
@@ -16825,29 +16825,29 @@ S.realElevModel = kept(0.25, function()
     if lab then return lab end
     local home = _q.FindFirstChild(workspace, "Elevators")
     for _, m in ipairs(home and _q.GetChildren(home) or {}) do
-        if _q.IsA(m, "Model") and m.Name ~= "RetiredElevator" and S.hasDandyShop(m) then return m end
+        if _q.IsA(m, "Model") and m.Name ~= "RetiredElevator" and S.storeOnFloor(m) then return m end
     end
     for _, m in ipairs(_q.GetChildren(workspace)) do
-        if _q.IsA(m, "Model") and m.Name:find("Elevator", 1, true) and not m.Name:find("Retired", 1, true) and S.hasDandyShop(m) then return m end
+        if _q.IsA(m, "Model") and m.Name:find("Elevator", 1, true) and not m.Name:find("Retired", 1, true) and S.storeOnFloor(m) then return m end
     end
     return home and _q.FindFirstChild(home, "Elevator")
 end)
-function S.realElevBase()
+function S.trueLiftFloor()
     local m = S.realElevModel()
     local b = m and (_q.FindFirstChild(m, "Base") or _q.FindFirstChild(m, "Base", true))
     return b and _q.IsA(b, "BasePart") and b or nil
 end
-function S.labsPanicBase()
+function S.labPanicSpot()
     local f = floorOf(labsLift())
     return f and _q.IsA(f, "BasePart") and f or nil
 end
-function S.panicDest()
-    if S.isLabsRun() then return nil end
-    return S.labsPanicBase() or S.realElevBase()
+function S.panicGoal()
+    if S.runIsInLabs() then return nil end
+    return S.labPanicSpot() or S.trueLiftFloor()
 end
 S.feThreat = {}
-function S.feThreatMark(m, hold) S.feThreat[m] = tick() + (hold or 5) end
-function S.feThreatActive(e)
+function S.markFalseLiftDanger(m, hold) S.feThreat[m] = tick() + (hold or 5) end
+function S.falseLiftDanger(e)
     local hit = false
     for m, till in pairs(S.feThreat) do
         if tick() >= till or not m.Parent then S.feThreat[m] = nil
@@ -16855,15 +16855,15 @@ function S.feThreatActive(e)
     end
     return hit
 end
-function S.labElevBlocked(e)
+function S.labLiftShut(e)
     if not e then return false end
-    if S.feThreatActive(e) or (_q.IsA(e, "Model") and S.hasDandyShop(e)) then return true end
-    if e.Name == "smb_FakeElevEmergencyBase" or e.Name == "FakeElevator" or S.isLabsRun() then return false end
+    if S.falseLiftDanger(e) or (_q.IsA(e, "Model") and S.storeOnFloor(e)) then return true end
+    if e.Name == "smb_FakeElevEmergencyBase" or e.Name == "FakeElevator" or S.runIsInLabs() then return false end
     if _q.FindFirstAncestor(e, "FreeArea") or _q.FindFirstAncestor(e, "LabsElevatorArea") or e.Name:find("^Labs?.*Elevator") then return false end
-    return S.dandyOnFloor() or not roomSettled()
+    return S.dandyOnFloor() or not roomIsLoaded()
 end
 local function padPart(make)
-    if make and S.panicHidePart then pcall(S.panicHidePart) end
+    if make and S.panicSpotPart then pcall(S.panicSpotPart) end
     local p = _q.FindFirstChild(workspace, "smb_FakeElevEmergencyBase")
     return p and _q.IsA(p, "BasePart") and p or nil
 end
@@ -16873,7 +16873,7 @@ function S.fakeFloor(make, labs)
         for _, room in ipairs(rooms()) do
             local area = _q.FindFirstChild(room, "FreeArea")
             local m = area and _q.FindFirstChild(area, name)
-            if m and not S.labElevBlocked(m) then
+            if m and not S.labLiftShut(m) then
                 m = inner(m)
                 local f = floorOf(m, i == 2 and "Base" or "Floor")
                 if f then return f, m end
@@ -16894,14 +16894,14 @@ function S.onLift(who, floor)
     return math.abs(p.X) <= s.X / 2 + 2 and math.abs(p.Z) <= s.Z / 2 + 2 and p.Y >= -2 and p.Y <= s.Y / 2 + 12
 end
 local onLift = S.onLift
-function S.onFakeFloor(root)
+function S.standsOnFalseFloor(root)
     for _, m in ipairs(root and S.fakeElevModels() or {}) do
-        if not S.labElevBlocked(m) and (onLift(root, _q.FindFirstChild(m, "Floor", true)) or onLift(root, _q.FindFirstChild(m, "Base", true))) then return true end
+        if not S.labLiftShut(m) and (onLift(root, _q.FindFirstChild(m, "Floor", true)) or onLift(root, _q.FindFirstChild(m, "Base", true))) then return true end
     end
     return onLift(root, padPart())
 end
-function S.inRealElevator(root)
-    local b = S.realElevBase()
+function S.insideTrueLift(root)
+    local b = S.trueLiftFloor()
     if not (b and root and root.Parent) then return false end
     local p = b.CFrame:PointToObjectSpace(root.Position)
     return math.abs(p.X) <= b.Size.X / 2 and math.abs(p.Z) <= b.Size.Z / 2 and p.Y >= -2 and p.Y <= b.Size.Y / 2 + 12
@@ -16920,8 +16920,8 @@ local function floorUnder(root)
     if onLift(root, padPart()) then lastFloor = padPart() end
     return lastFloor
 end
-function S.elevInside(root) return floorUnder(root) ~= nil end
-function S.coalOnBase(item) return S.elevInside(item) end
+function S.standsInLift(root) return floorUnder(root) ~= nil end
+function S.coalInLift(item) return S.standsInLift(item) end
 local function middle(f)
     if not (f and f.Parent) then return nil end
     local cf, s = frame(f)
@@ -16932,7 +16932,7 @@ local REACH = 14
 local TENDRILS = { SproutTendril = true, BlotHand = true, BlotHand_L = true, BlotHand_R = true }
 S.elevTenSpawn = {}
 local tenList, tenT = {}, -1
-function S.elevTenPositions()
+function S.tendrilSpotsAtLift()
     if tick() - tenT < 0.05 then return tenList end
     tenT, tenList = tick(), {}
     local had = {}
@@ -16955,18 +16955,18 @@ function S.elevTenPositions()
     end
     return tenList
 end
-function S.elevTenNear(p)
-    for _, t in ipairs(S.elevTenPositions()) do
+function S.tendrilAtLift(p)
+    for _, t in ipairs(S.tendrilSpotsAtLift()) do
         if math.abs(t.Y - p.Y) <= 30 and math.sqrt((t.X - p.X) ^ 2 + (t.Z - p.Z) ^ 2) < REACH then return true end
     end
     return false
 end
 local function dangers(y, twisteds)
     local pts, rings = {}, {}
-    for _, t in ipairs(S.elevTenPositions()) do if math.abs(t.Y - y) <= 30 then pts[#pts + 1] = { t.X, t.Z, 0 } end end
+    for _, t in ipairs(S.tendrilSpotsAtLift()) do if math.abs(t.Y - y) <= 30 then pts[#pts + 1] = { t.X, t.Z, 0 } end end
     for _, r in ipairs(S.AD and S.AD.parts() or {}) do if math.abs(r.Position.Y - y) <= 30 then rings[#rings + 1] = r end end
     if twisteds then
-        for _, t in ipairs(S.shTwistedHazards(twisteds, 90)) do if math.abs(t.Y - y) <= 30 then pts[#pts + 1] = { t.X, t.Z, 6 } end end
+        for _, t in ipairs(S.hideDangers(twisteds, 90)) do if math.abs(t.Y - y) <= 30 then pts[#pts + 1] = { t.X, t.Z, 6 } end end
     end
     return function(p)
         local best = 60
@@ -16999,10 +16999,10 @@ local function landing(floor, move)
     end
     return at
 end
-function S.elevSpot(floor) return landing(floor) end
+function S.placeInLift(floor) return landing(floor) end
 
 local cam
-function S.camRelease(which)
+function S.giveCameraBack(which)
     local c = cam
     if not c or (which ~= nil and which ~= c) then return end
     cam = nil
@@ -17013,7 +17013,7 @@ function S.camRelease(which)
         view.CameraSubject = c.subject and c.subject.Parent and c.subject or (plr.Character and _q.FindFirstChildOfClass(plr.Character, "Humanoid"))
     end
 end
-function S.camHold(ch, root, hum, where, done, longest)
+function S.takeCamera(ch, root, hum, where, done, longest)
     local view = workspace.CurrentCamera
     local free = S.freeCam and S.freeCam.on
     if cam or not view or view.CameraType == Enum.CameraType.Scriptable and not free then return nil end
@@ -17036,7 +17036,7 @@ function S.camHold(ch, root, hum, where, done, longest)
             if view.CameraSubject ~= p then view.CameraSubject = p end
             rs.Heartbeat:Wait()
         end
-        S.camRelease(c)
+        S.giveCameraBack(c)
     end)
     return c
 end
@@ -17053,7 +17053,7 @@ function S.gameCatch(hrp)
     end
     return false
 end
-function S.cutStuck(hum, root, from, y)
+function S.heldByObstacle(hum, root, from, y)
     return tick() - from >= 0.5 and hum.FloorMaterial ~= Enum.Material.Air and root.Position.Y > y - 1.5
 end
 local WAIT, LAND, CALM = 10, 10, 0.6
@@ -17077,11 +17077,11 @@ end
 local function put(root, at)
     root.AssemblyLinearVelocity = Vector3.zero
     local cf = CFrame.new(at) * root.CFrame.Rotation
-    if not pcall(R.TpTo, root, cf) then root.CFrame = cf end
+    if not pcall(R.warpTo, root, cf) then root.CFrame = cf end
 end
 local function teleported() return _q.GetAttribute(plr, "isBeingTeleported") == true end
 local caughtT = -9
-regC(plr:GetAttributeChangedSignal("isBeingTeleported"), function() if teleported() then caughtT = tick() end end)
+noteLink(plr:GetAttributeChangedSignal("isBeingTeleported"), function() if teleported() then caughtT = tick() end end)
 local EARLY = 1.5
 local function rescued(root, at)
     local p = root.Position
@@ -17116,7 +17116,7 @@ local function fall(root, hum, o)
     o.eye = {}
     local ok, first = pcall(o.to)
     o.eye.at = ok and first or nil
-    local held = S.camHold(ch, root, hum, function() return o.eye.at or root.Position end, nil, WAIT + LAND + 2)
+    local held = S.takeCamera(ch, root, hum, function() return o.eye.at or root.Position end, nil, WAIT + LAND + 2)
     local before, stuck, caught, why = teleported(), false, false, "late"
     local good, err = pcall(function()
         while true do
@@ -17128,9 +17128,9 @@ local function fall(root, hum, o)
             if o.there and o.there() then why = nil; return end
             if not teleported() then before = false end
             if not (before and root.Position.Y >= y - 4) and S.gameCatch(root) then caught = true; return end
-            if S.icedOver() then why = "skating"; return end
+            if S.floorIsFrozen() then why = "skating"; return end
             openFloor(root, o.but)
-            if not stuck and S.cutStuck(hum, root, since, y) then
+            if not stuck and S.heldByObstacle(hum, root, since, y) then
                 stuck = true
                 if not (o.stuck and o.stuck()) then why = "stuck"; return end
             end
@@ -17141,7 +17141,7 @@ local function fall(root, hum, o)
     if not good then S.Core.report("fall", err); why = "error" end
     if not caught then
         closeFloor()
-        S.camRelease(held or 0)
+        S.giveCameraBack(held or 0)
         return why == nil, why
     end
     if o.first then
@@ -17151,21 +17151,21 @@ local function fall(root, hum, o)
             rescued(root, at)
             put(root, at)
             closeFloor()
-            regSpawn(function()
+            noteTask(function()
                 pcall(land, o, root, since)
                 closeFloor()
-                S.camRelease(held or 0)
+                S.giveCameraBack(held or 0)
                 o.first()
             end)
             return true
         end
         closeFloor()
-        S.camRelease(held or 0)
+        S.giveCameraBack(held or 0)
         return false, "quit"
     end
     local fine, there = pcall(land, o, root, since)
     closeFloor()
-    S.camRelease(held or 0)
+    S.giveCameraBack(held or 0)
     return fine and there == true, "lost"
 end
 S.fall, S.fallLand, S.fallPut = fall, land, put
@@ -17177,24 +17177,24 @@ local function me3()
     if hum and root and hum.Health > 0 then return ch, hum, root end
     return nil
 end
-local function panicOn() local ok, v = pcall(S.IsPanicActive); return ok and v == true end
+local function panicHasStarted() local ok, v = pcall(S.panicRunning); return ok and v == true end
 function S.panicReroute(cf)
-    if not (S.autoPanicTp and panicOn()) or S.breakRoomPanic() or S.floorIdle() then return cf end
-    local base = S.panicDest()
-    if not base or not S.onFakeFloor({ Parent = true, Position = cf.Position }) then return cf end
-    return S.elevFrontCF(base, base.Position + Vector3.new(0, 4, 0))
+    if not (S.autoPanicTp and panicHasStarted()) or S.panicInBreakRoom() or S.floorIsQuiet() then return cf end
+    local base = S.panicGoal()
+    if not base or not S.standsOnFalseFloor({ Parent = true, Position = cf.Position }) then return cf end
+    return S.pointBeforeLift(base, base.Position + Vector3.new(0, 4, 0))
 end
-function S.elevGo(root, cf)
+function S.rideToLift(root, cf)
     if not (root and root.Parent and cf) then return false end
     cf = S.panicReroute(cf)
     local goal = { Parent = true, Position = cf.Position }
-    if panicOn() and S.inRealElevator(root) and not S.inRealElevator(goal) then return true end
-    if S.distractBusy and not S.floorIdle() then return false end
+    if panicHasStarted() and S.insideTrueLift(root) and not S.insideTrueLift(goal) then return true end
+    if S.distractBusy and not S.floorIsQuiet() then return false end
     local floor = floorUnder(goal)
-    local function at() return floor and #S.elevTenPositions() > 0 and landing(floor, true) or cf.Position end
-    S.icedRelay(root, cf.Position)
+    local function at() return floor and #S.tendrilSpotsAtLift() > 0 and landing(floor, true) or cf.Position end
+    S.crossIceInSteps(root, cf.Position)
     if not root.Parent then return false end
-    if not floor or S.icedOver() or S.floorIdle() or onLift(root, floor) then
+    if not floor or S.floorIsFrozen() or S.floorIsQuiet() or onLift(root, floor) then
         root.CFrame = cf.Rotation + at()
         return true
     end
@@ -17211,7 +17211,7 @@ function S.elevGo(root, cf)
     if not there then goNext = tick() + 3 end
     return there
 end
-function S.giftViaTp(model, onHold, danger, anchor, wanted)
+function S.giftsByWarp(model, onHold, danger, anchor, wanted)
     local _, hum, root = me3()
     if not root or S.elevGoBusy or running or S.elevEscapeBusy or S.frontBusy then return false end
     S.elevGoBusy, S.elevEscapeBusy = true, true
@@ -17222,15 +17222,15 @@ function S.giftViaTp(model, onHold, danger, anchor, wanted)
         return r and r.Position
     end
     local _, why = fall(root, hum, {
-        to = function() local p = at(); return p and not S.presThreat(p) and p or nil end,
+        to = function() local p = at(); return p and not S.presentDanger(p) and p or nil end,
         quit = function()
             if wanted then if not wanted() then return true end elseif not S.autoGiftPresents then return true end
-            return S.panicLate() or not (S.autoEnabled and model.Parent) or danger()
+            return S.panicAlmostOver() or not (S.autoEnabled and model.Parent) or danger()
         end,
         put = function(r, p)
             r.AssemblyLinearVelocity = Vector3.zero
             S.giftHolding = true
-            pcall(S.underAt, r, p)
+            pcall(S.belowFloorAt, r, p)
             S.giftHolding = false
         end,
         landed = function() given = onHold() == true; return given end,
@@ -17239,15 +17239,15 @@ function S.giftViaTp(model, onHold, danger, anchor, wanted)
     S.elevGoBusy, S.elevEscapeBusy = false, false
     return given
 end
-function S.machineFallTp(root, cf, manual, abort)
+function S.dropOntoMachine(root, cf, manual, abort)
     local _, hum, mine = me3()
-    if S.machineFalling or S.distractBusy or running or S.elevEscapeStarting or S.floorIdle() or mine ~= root then return false end
+    if S.machineFalling or S.distractBusy or running or S.elevEscapeStarting or S.floorIsQuiet() or mine ~= root then return false end
     S.machineFalling = true
     S.tpSettleGen = (S.tpSettleGen or 0) + 1
     local nextLook, tendril, spot = 0, false, nil
     local y0, aside, asideAt, asideFloor = root.Position.Y, false, nil, nil
     local function elsewhere(down)
-        if manual or down or aside or not S.autoEnabled or not S.Plan or root.Position.Y > y0 - 12 or say3("shBusy") or S.elevEscapeBusy or S.elevGoBusy then return false end
+        if manual or down or aside or not S.autoEnabled or not S.Plan or root.Position.Y > y0 - 12 or say3("hideIsBusy") or S.elevEscapeBusy or S.elevGoBusy then return false end
         local ok, g, at = pcall(S.Plan.direct, 0.6)
         if ok and g then S.asideTo, asideAt = g, at else
             asideFloor = S.fakeFloor(true, true)
@@ -17262,18 +17262,18 @@ function S.machineFallTp(root, cf, manual, abort)
             if aside then return asideAt or landing(asideFloor) end
             local rings = S.AD.parts()
             spot = cf.Position
-            if #rings > 0 and S.AD.clearance(spot, rings) < S.ATK_ARRIVE_CLEAR then spot = S.AD.pickClearAt(spot, root.Parent, rings, S.ATK_ARRIVE_CLEAR) or spot end
+            if #rings > 0 and S.AD.clearance(spot, rings) < S.ATK_ARRIVE_CLEAR then spot = S.AD.clearToPickAt(spot, root.Parent, rings, S.ATK_ARRIVE_CLEAR) or spot end
             return spot
         end,
         quit = function(down)
-            if not manual and (not S.autoEnabled or say3("shBusy")) or (down and (S.elevEscapeBusy or S.elevGoBusy)) then return true end
+            if not manual and (not S.autoEnabled or say3("hideIsBusy")) or (down and (S.elevEscapeBusy or S.elevGoBusy)) then return true end
             if aside then return false end
             if abort and abort() == true then return not elsewhere(down) end
             if manual then return false end
             if S.tenPushBusy or S.shFleeing then return true end
             if tick() >= nextLook then
                 nextLook = tick() + 0.05
-                tendril = say3("tenThreatAt", cf.Position) or (down and say3("tenThreatNow")) or false
+                tendril = say3("tendrilDangerAt", cf.Position) or (down and say3("tendrilDangerNow")) or false
             end
             return tendril and not elsewhere(down)
         end,
@@ -17289,11 +17289,11 @@ function S.machineFallTp(root, cf, manual, abort)
 end
 
 local function enabled()
-    if S.autoEnabled ~= true or panicOn() then return false end
-    return (S.saferHide == true and S.safeHide == true) or S.icedOver()
+    if S.autoEnabled ~= true or panicHasStarted() then return false end
+    return (S.saferHide == true and S.safeHide == true) or S.floorIsFrozen()
 end
 local function chased()
-    if S.coalElevWanted and S.coalElevWanted() then return true end
+    if S.coalNeedsLift and S.coalNeedsLift() then return true end
     local ok, n = pcall(P.gcc)
     return ok and n > 0 and not S.brave()
 end
@@ -17305,7 +17305,7 @@ local function arrived()
     return safeOn ~= nil
 end
 local function offTendril(root, floor)
-    if not S.elevTenNear(root.Position) then return end
+    if not S.tendrilAtLift(root.Position) then return end
     local at = landing(floor, true)
     local room = dangers(root.Position.Y)
     if at and room(at) >= math.min(REACH, room(root.Position) + 3) then put(root, at) end
@@ -17319,16 +17319,16 @@ local function escape(root, hum, floor, lift)
             if not enabled() or not chased() or not floor.Parent then return end
             if onLift(root, floor) then break end
             local there, why
-            if S.icedOver() then why = "skating" else
+            if S.floorIsFrozen() then why = "skating" else
                 local trip
                 trip = {
                     to = function(last)
                         if other then return other.at end
-                        return last and not S.elevTenNear(last) and last or landing(floor)
+                        return last and not S.tendrilAtLift(last) and last or landing(floor)
                     end, but = lift,
                     there = function() return other and (root.Position - other.at).Magnitude < 5 or not other and onLift(root, floor) end,
                     quit = function(down)
-                        if other and down then return other.done == true and (running or S.elevGoBusy or S.shBusy()) or plr.Character ~= root.Parent end
+                        if other and down then return other.done == true and (running or S.elevGoBusy or S.hideIsBusy()) or plr.Character ~= root.Parent end
                         S.ichUntil = tick() + 2.5
                         if not enabled() or not floor.Parent then return true end
                         return not down and not chased() and not teleported() and root.AssemblyLinearVelocity.Y > -10
@@ -17340,9 +17340,9 @@ local function escape(root, hum, floor, lift)
                             if ok and g then
                                 other, S.directs = { gen = g, at = spot }, (S.directs or 0) + 1
                                 put(root, spot)
-                                regSpawn(function()
+                                noteTask(function()
                                     local from, calm = tick(), nil
-                                    while tick() - from < LAND and root.Parent and plr.Character == root.Parent and S.kite and S.kite.to == g and not S.shBusy() and not S.elevGoBusy and not S.elevEscapeBusy do
+                                    while tick() - from < LAND and root.Parent and plr.Character == root.Parent and S.kite and S.kite.to == g and not S.hideIsBusy() and not S.elevGoBusy and not S.elevEscapeBusy do
                                         if (root.Position - spot).Magnitude > 2 and teleported() then put(root, spot) end
                                         if teleported() then calm = nil else calm = calm or tick() end
                                         if calm and tick() - calm >= CALM then break end
@@ -17367,7 +17367,7 @@ local function escape(root, hum, floor, lift)
                                 trip.first = function() S.machineFalling = false end
                             end
                         end
-                        if root.Position.Y > y - 4 and S.elevTenNear(root.Position) then
+                        if root.Position.Y > y - 4 and S.tendrilAtLift(root.Position) then
                             local at = landing(floor)
                             if at then put(root, at) end
                         end
@@ -17423,27 +17423,27 @@ do
         return tick() - holdT < S.ESC_HOLD
     end
     local wantT, want = 0, false
-    function S.elevEscapeWants()
+    function S.wantsLiftEscape()
         if S.distractBusy then return false end
         local hot = chased()
         if tick() - wantT < 0.1 and (want or not hot) then return want end
         wantT = tick()
         want = enabled() and (running or (hot and tick() >= cooldownUntil and S.fakeFloor(false, true) ~= nil and not S.escHold()))
-            and not arrived() and not S.elevInside(plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart"))
+            and not arrived() and not S.standsInLift(plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart"))
         return want
     end
 end
-function S.elevHoldBlocked()
+function S.cannotWaitInLift()
     if not S.shActive or S.autoEnabled ~= true or S.safeHide ~= true then return false end
     local _, _, root = me3()
-    return root ~= nil and S.elevInside(root) and not S.pumpkinThreat(root.Position, 45)
+    return root ~= nil and S.standsInLift(root) and not S.dangerFromPumpkin(root.Position, 45)
 end
 local function letHideGo(now)
     if S.shActive and not S.shExiting then
-        if now then task.spawn(S.safeHideExit, true) else pcall(S.safeHideExit) end
+        if now then task.spawn(S.comeOutOfHiding, true) else pcall(S.comeOutOfHiding) end
     end
 end
-function S.elevClaimPlayer(now)
+function S.liftTakesPlayer(now)
     letHideGo(now)
     local from = tick()
     while S.shExiting and not now and tick() - from < 0.6 do rs.Heartbeat:Wait() end
@@ -17451,29 +17451,29 @@ function S.elevClaimPlayer(now)
         S.shTweenGen = (S.shTweenGen or 0) + 1
         S.shTween, S.shTweening = nil, false
     end
-    if S.shFleeing then S.shFleeing = false; S.shVelStop() end
+    if S.shFleeing then S.shFleeing = false; S.hideVelocityEnd() end
 end
 local function tryEscape()
-    if running or S.distractBusy or S.elevEscapeStarting or tick() < cooldownUntil or not chased() or not enabled() or S.floorIdle() or arrived() then return end
+    if running or S.distractBusy or S.elevEscapeStarting or tick() < cooldownUntil or not chased() or not enabled() or S.floorIsQuiet() or arrived() then return end
     local ch, hum, root = me3()
-    if not root or S.elevInside(root) then return end
+    if not root or S.standsInLift(root) then return end
     local floor, lift = S.fakeFloor(true, true)
     if not floor then cooldownUntil = tick() + 5; return end
     if S.escHold() then return end
     S.elevEscapeStarting = true
-    local ok = pcall(S.elevClaimPlayer)
+    local ok = pcall(S.liftTakesPlayer)
     S.elevEscapeStarting = false
-    if ok and enabled() and chased() and not running and plr.Character == ch and root.Parent and hum.Health > 0 and not say3("shBusy") then escape(root, hum, floor, lift) end
+    if ok and enabled() and chased() and not running and plr.Character == ch and root.Parent and hum.Health > 0 and not say3("hideIsBusy") then escape(root, hum, floor, lift) end
 end
-regC(plr:GetAttributeChangedSignal("ChaseCount"), function() task.spawn(tryEscape) end)
+noteLink(plr:GetAttributeChangedSignal("ChaseCount"), function() task.spawn(tryEscape) end)
 if not R.isR then S.Core.every("escape", 0.05, tryEscape, function() return S.autoEnabled == true end) end
 
 local go = {}
 local function worth(p, room, all)
     local t = room(p)
     if t < REACH then return t - 2000 end
-    local v = math.min(all(p), S.shNearestTwistedDist(p) or 60)
-    if not (S.shTenOk(p.X, p.Z) and S.shPumpkinOk(p.X, p.Z)) then v -= 1000 end
+    local v = math.min(all(p), S.hideNearestTwisted(p) or 60)
+    if not (S.hideTendrilFine(p.X, p.Z) and S.hidePumpkinFine(p.X, p.Z)) then v -= 1000 end
     return v
 end
 local function via(from, to, spots, room)
@@ -17498,16 +17498,16 @@ end
 local function letGo()
     if go.on then
         go.on, S.elevTenOwn = false, false
-        drive(S.shVelStop)
+        drive(S.hideVelocityEnd)
     end
     go.at = nil
 end
-local function dodgeOn() return (S.autoEnabled == true or (S.tenIdle ~= nil and S.tenIdle())) and not panicOn() and not S.elevEscapeBusy and not S.frontBusy end
+local function dodgingEnabled() return (S.autoEnabled == true or (S.tenIdle ~= nil and S.tenIdle())) and not panicHasStarted() and not S.elevEscapeBusy and not S.frontBusy end
 local hopT = 0
 S.Core.every("elevator dodge", 0.05, function()
     local _, hum, root = me3()
     local floor = root and floorUnder(root)
-    if not floor or not dodgeOn() or S.shTeleporting then return letGo() end
+    if not floor or not dodgingEnabled() or S.shTeleporting then return letGo() end
     local walk = S.autoEnabled == true and S.safeHide == true
     local hot, p, now = S.autoEnabled == true and chased(), root.Position, tick()
     local room = dangers(p.Y)
@@ -17526,7 +17526,7 @@ S.Core.every("elevator dodge", 0.05, function()
         if at then hopT = now; put(root, at) end
         return
     end
-    S.elevReleaseFarm()
+    S.liftFreesFarm()
     if kicked or not go.at or now - (go.t or 0) > 0.25 or room(go.at) < REACH then
         go.t = now
         local spots = grid(floor)
@@ -17541,17 +17541,17 @@ S.Core.every("elevator dodge", 0.05, function()
     local d = (to - p) * Vector3.new(1, 0, 1)
     if d.Magnitude < 1.4 and to ~= go.at then go.by = go.at; to = go.at; d = (to - p) * Vector3.new(1, 0, 1) end
     if d.Magnitude <= 0.8 then
-        if go.on then go.on, S.elevTenOwn = false, false; drive(S.shVelStop) end
+        if go.on then go.on, S.elevTenOwn = false, false; drive(S.hideVelocityEnd) end
         return
     end
     go.on, S.elevTenOwn = true, true
-    drive(S.shVel, root, d.Unit, math.min(S.kmSpeed(hum), d.Magnitude / 0.06), true)
+    drive(S.hideVelocity, root, d.Unit, math.min(S.allowedPace(hum), d.Magnitude / 0.06), true)
 end, function() return (S.autoEnabled == true or S.autoDistract == true) and not R.isR end)
-function S.elevOnTendrilSpawn(root, obj, at)
+function S.liftOnTendrilSpot(root, obj, at)
     table.insert(S.elevTenSpawn, { obj = obj, pos = at, t = tick() })
     tenT = -1
     local ours = S.autoEnabled == true and (S.autoDodgeTendrils == true or S.safeHide == true)
-    if panicOn() or not (ours and S.elevEscapeBusy or (ours or say3("tenIdle")) and S.elevInside(root)) then return false end
+    if panicHasStarted() or not (ours and S.elevEscapeBusy or (ours or say3("tenIdle")) and S.standsInLift(root)) then return false end
     S.elevTwKick, hopT = true, 0
     return true
 end
@@ -17680,7 +17680,7 @@ local function signal()
     local sig = client and _q.FindFirstChild(client, "Signal")
     if sig and heard ~= sig then
         heard = sig
-        regC(sig.OnClientEvent, function(what, p) if what == "Open" and type(p) == "table" then opened = { t = tick(), p = p } end end)
+        noteLink(sig.OnClientEvent, function(what, p) if what == "Open" and type(p) == "table" then opened = { t = tick(), p = p } end end)
     end
     return sig
 end
@@ -17716,11 +17716,11 @@ local function fix(sig, root)
     local box, prompt, at, near
     for _, b in ipairs(deadBoxes()) do
         local pr = plugPrompt(b)
-        local pos = pr and pr.Enabled and (S.promptPos(pr) or _q.GetPivot(b).Position)
+        local pos = pr and pr.Enabled and (S.promptPlace(pr) or _q.GetPivot(b).Position)
         local d = pos and (pos - root.Position).Magnitude
-        if d and (not near or d < near) and not S.errandUnsafeAt(pos, (pr.MaxActivationDistance or 8) + 4, true) and not (S.tenThreatAt and S.tenThreatAt(pos)) then box, prompt, at, near = b, pr, pos, d end
+        if d and (not near or d < near) and not S.tripRiskAt(pos, (pr.MaxActivationDistance or 8) + 4, true) and not (S.tendrilDangerAt and S.tendrilDangerAt(pos)) then box, prompt, at, near = b, pr, pos, d end
     end
-    if not box or S.shActive or S.shFleeing or S.encounterActive or S.pickingUp or ask(S.shBusy) or ask(S.IsPanicActive) or ask(S.seenNow, true) then return end
+    if not box or S.shActive or S.shFleeing or S.encounterActive or S.pickingUp or ask(S.hideIsBusy) or ask(S.panicRunning) or ask(S.isSeenNow, true) then return end
     local reach = prompt.MaxActivationDistance or 8
     S.ichUntil = tick() + 2.5
     local Net = require(game:GetService("ReplicatedStorage").SharedUtils.Network)
@@ -17731,7 +17731,7 @@ local function fix(sig, root)
         if firesignal then pcall(firesignal, sig.OnClientEvent, "Close", { session = id }) end
     end
     local function danger()
-        return S.shActive or S.shFleeing or S.tenPushBusy or ask(S.shBusy) or ask(S.tenThreatNow) or ask(S.seenNow, true) or S.errandUnsafeAt(at, reach + 4, true)
+        return S.shActive or S.shFleeing or S.tenPushBusy or ask(S.hideIsBusy) or ask(S.tendrilDangerNow) or ask(S.isSeenNow, true) or S.tripRiskAt(at, reach + 4, true)
     end
     local function calm(time, more)
         local stop = tick() + time
@@ -17750,7 +17750,7 @@ local function fix(sig, root)
         local travelling = true
         task.spawn(function()
             pcall(S.visitPrompt, root, prompt, at, { gap = 3, ignore = box, done = function() return opened ~= nil end,
-                stop = function() return not (S.autoFixLights and S.autoEnabled) or S.errandUnsafeAt(at, reach + 4, true) or S.tenThreatAt ~= nil and S.tenThreatAt(at) end })
+                stop = function() return not (S.autoFixLights and S.autoEnabled) or S.tripRiskAt(at, reach + 4, true) or S.tendrilDangerAt ~= nil and S.tendrilDangerAt(at) end })
             travelling = false
         end)
         local stop = tick() + 15
@@ -17819,9 +17819,9 @@ do
             if okS and inst then roots[#roots + 1] = inst end
         end
         for _, r in ipairs(roots) do
-            regC(r.DescendantAdded, neutralise)
+            noteLink(r.DescendantAdded, neutralise)
         end
-        regSpawn(function()
+        noteTask(function()
             local n = 0
             for _, r in ipairs(roots) do
                 for _, d in ipairs(_q.GetDescendants(r)) do
@@ -17836,14 +17836,14 @@ end
 local C, fs, ui = R.C, R.fs, R.ui
 local gcc = P.gcc
 S.ddOwnsChase = P.duel
-local function WaitForSafeHideRelease()
+local function waitUntilUnhidden()
     local waited = false
     while S.shActive and not S.shTeleporting do
         waited = true
-        if S.tenPrioNow and S.tenPrioNow() then break end
+        if S.tendrilComesFirst and S.tendrilComesFirst() then break end
         if tick() > (S.shMaxUntil or 0) + 20 then
             for _ = 1, 2 do
-                if S.shActive and S.safeHideExit then S.shExiting = false; pcall(S.safeHideExit, true) end
+                if S.shActive and S.comeOutOfHiding then S.shExiting = false; pcall(S.comeOutOfHiding, true) end
             end
             break
         end
@@ -17870,10 +17870,10 @@ local Cache = {
 }
 _G.P3Cache = Cache
 local Prev = { genUILastUpdate = 0 }
-local function ClearPositionedGen() Cache.lastPositionedGen, Cache.lastPositionedFarm = nil, nil end
-local function SetLabelText(l, text) if l and l.Text ~= text then l.Text = text end end
-local function SetLabelColor(l, color) if l and l.TextColor3 ~= color then l.TextColor3 = color end end
-local function SetLabelVisible(l, on) if l and l.Visible ~= on then l.Visible = on end end
+local function forgetPlacedMachine() Cache.lastPositionedGen, Cache.lastPositionedFarm = nil, nil end
+local function writeCaption(l, text) if l and l.Text ~= text then l.Text = text end end
+local function paintCaption(l, color) if l and l.TextColor3 ~= color then l.TextColor3 = color end end
+local function showCaption(l, on) if l and l.Visible ~= on then l.Visible = on end end
 
 local cards = setmetatable({}, { __mode = "k" })
 local function card(gen)
@@ -17892,35 +17892,35 @@ local function valueOf(gen, name)
 end
 S.genValue = valueOf
 function S.forgetGen(gen) if gen then cards[gen] = nil else table.clear(cards) end end
-local function GetCachedGenStats(gen)
+local function rememberedMachineStats(gen)
     if not (gen and gen.Parent) then return 0, 0, false end
     local have, need, done = valueOf(gen, "CurrentAmount"), valueOf(gen, "RequiredAmount"), valueOf(gen, "Completed")
     return have and have.Value or 0, need and need.Value or 0, done ~= nil and _q.IsA(done, "BoolValue") and done.Value == true
 end
-local function GetGenBelowHalfDirect(gen)
-    local have, need = GetCachedGenStats(gen)
+local function machineUnderHalf(gen)
+    local have, need = rememberedMachineStats(gen)
     return need > 0 and have * 2 < need
 end
-local function isConnieTrue(gen)
+local function surelyConnie(gen)
     local v = _q.FindFirstChild(gen, "Connie", true)
     return v ~= nil and _q.IsA(v, "BoolValue") and v or nil
 end
-local function IsConnieGen(gen)
+local function machineIsConnie(gen)
     if not (gen and gen.Parent) then return false end
     local v = valueOf(gen, "Connie")
     if not v then
         local c = card(gen)
         if c.ghost and c.ghost.Parent then v = c.ghost
         elseif os.clock() - (c.ghostT or -99) > 5 then
-            c.ghostT, c.ghost = os.clock(), isConnieTrue(gen)
+            c.ghostT, c.ghost = os.clock(), surelyConnie(gen)
             v = c.ghost
         end
     end
     return v ~= nil and _q.IsA(v, "BoolValue") and v.Value == true
 end
 function S.isPossessed(gen)
-    if not IsConnieGen(gen) then return false end
-    local _, _, done = GetCachedGenStats(gen)
+    if not machineIsConnie(gen) then return false end
+    local _, _, done = rememberedMachineStats(gen)
     return not done
 end
 function S.possessedOn(gen) return R.espe.possessed == true and not (P.hle and P.hle.possessed == false) and S.isPossessed(gen) end
@@ -17939,24 +17939,24 @@ local function worker(gen, i)
     local v = st and _q.FindFirstChild(st, SIDE[i])
     return v and v.Value or nil
 end
-function S.genSlotCount(gen)
+function S.machineSideCount(gen)
     if not gen then return 1 end
     local st, n = gen.Parent and _q.FindFirstChild(gen, "Stats"), 1
     for i = 8, 2, -1 do if st and _q.FindFirstChild(st, SIDE[i]) then n = i; break end end
     if n == 3 then n = 2 end
     return math.max(n, gen.Name:find("^QuadGen_") and 4 or gen.Name:find("^DualGen_") and 2 or 1)
 end
-function S.genTreadmillSlots(gen)
+function S.treadmillSides(gen)
     local set = {}
     if not (gen and gen.Parent) then return set, false end
-    for i = 1, S.genSlotCount(gen) do if _q.GetAttribute(gen, GAME[i]) == "MovementTreadmill" then set[i] = true end end
+    for i = 1, S.machineSideCount(gen) do if _q.GetAttribute(gen, GAME[i]) == "MovementTreadmill" then set[i] = true end end
     if next(set) then return set, true end
     local all = _q.GetAttribute(gen, "MinigameTypes")
     return set, type(all) == "string" and string.find("," .. string.gsub(all, "%s", "") .. ",", ",MovementTreadmill,", 1, true) ~= nil
 end
 local starOf = {}
 function S.toonStars()
-    local fine, worn, own = pcall(function() return _G.EffToon() end)
+    local fine, worn, own = pcall(function() return _G.countingToon() end)
     local toon = fine and (worn ~= "" and worn or own) or nil
     if type(toon) ~= "string" or toon == "" then return nil end
     if starOf[toon] == nil then
@@ -17967,28 +17967,28 @@ function S.toonStars()
 end
 function S.treadSideOk() return not (S.X and S.X.treadSmart) or (S.toonStars() or 3) >= 3 end
 function S.treadMixed(gen, set)
-    local all, tread = S.genSlotCount(gen), 0
+    local all, tread = S.machineSideCount(gen), 0
     for _ in pairs(set) do tread += 1 end
     return tread > 0 and tread < all
 end
-function S.genTreadmillFree(gen)
-    local set, any = S.genTreadmillSlots(gen)
+function S.freeTreadmillSide(gen)
+    local set, any = S.treadmillSides(gen)
     if not any or S.treadMixed(gen, set) and not S.treadSideOk() then return false end
     if not next(set) or not _q.FindFirstChild(gen, "Stats") then return true end
     for i in pairs(set) do
         local who = worker(gen, i)
-        if who == nil or S.isMe(who) then return true end
+        if who == nil or S.isLocalPerson(who) then return true end
     end
     return false
 end
-function S.genSlotIndex(gen)
+function S.machineSideNumber(gen)
     if not (gen and _q.FindFirstChild(gen, "Stats")) then return nil end
     local smart, first = S.X and S.X.treadSmart, S.extractTreadmillsFirst
-    local set = (smart or first) and S.genTreadmillSlots(gen) or {}
+    local set = (smart or first) and S.treadmillSides(gen) or {}
     local any, tread, plain
-    for i = 1, S.genSlotCount(gen) do
+    for i = 1, S.machineSideCount(gen) do
         local who = worker(gen, i)
-        if S.isMe(who) then return i end
+        if S.isLocalPerson(who) then return i end
         if who == nil then
             any = any or i
             if set[i] then tread = tread or i else plain = plain or i end
@@ -18002,7 +18002,7 @@ function S.genSlotIndex(gen)
 end
 
 local held = setmetatable({}, { __mode = "k" })
-function S.instantPrompt(p)
+function S.makePromptInstant(p)
     if not (p and _q.IsA(p, "ProximityPrompt")) then return end
     pcall(function() p.HoldDuration, p.RequiresLineOfSight = 0, false end)
     held[p] = held[p] or p:GetPropertyChangedSignal("HoldDuration"):Connect(function() if p.HoldDuration ~= 0 then p.HoldDuration = 0 end end)
@@ -18014,13 +18014,13 @@ function S.promptNow(p)
     pcall(function() p:InputHoldBegin(); p:InputHoldEnd() end)
 end
 local fireOnePrompt = S.promptNow
-function S.promptPos(p)
+function S.promptPlace(p)
     local on = p and p.Parent
     if not on then return nil end
     if _q.IsA(on, "Attachment") then return on.WorldPosition end
     return _q.IsA(on, "BasePart") and on.Position or _q.IsA(on, "Model") and _q.GetPivot(on).Position or nil
 end
-function S.promptSlotIndex(p, gen)
+function S.promptSideNumber(p, gen)
     local at = p and p.Parent
     while at and at ~= gen do
         local n = at.Name:match("^Prompt(%d*)$")
@@ -18029,7 +18029,7 @@ function S.promptSlotIndex(p, gen)
     end
     return nil
 end
-local function GetCachedProximityPrompts(gen)
+local function rememberedPrompts(gen)
     if not (gen and gen.Parent) then return {} end
     local c, now = card(gen), os.clock()
     if c.prompts and now - c.promptT < (#c.prompts > 0 and 20 or 1) then
@@ -18039,7 +18039,7 @@ local function GetCachedProximityPrompts(gen)
     end
     c.prompts, c.promptT = {}, now
     for _, d in ipairs(_q.GetDescendants(gen)) do
-        if _q.IsA(d, "ProximityPrompt") then c.prompts[#c.prompts + 1] = d; S.instantPrompt(d) end
+        if _q.IsA(d, "ProximityPrompt") then c.prompts[#c.prompts + 1] = d; S.makePromptInstant(d) end
     end
     return c.prompts
 end
@@ -18050,19 +18050,19 @@ S.Core.World.watch("machine prompts", { class = "ProximityPrompt" }, function(p)
         at = at.Parent
     end
 end)
-function S.genSlotPrompt(gen, prompts, i)
+function S.machineSidePrompt(gen, prompts, i)
     if not i then return nil end
     local function on(p) return p and p.Parent and p.Enabled ~= false end
-    for _, p in ipairs(prompts) do if on(p) and S.promptSlotIndex(p, gen) == i then return p end end
-    return #prompts == S.genSlotCount(gen) and on(prompts[i]) and prompts[i] or nil
+    for _, p in ipairs(prompts) do if on(p) and S.promptSideNumber(p, gen) == i then return p end end
+    return #prompts == S.machineSideCount(gen) and on(prompts[i]) and prompts[i] or nil
 end
 S.GEN_FIRE_GAP, S.GEN_FIRE_POLL = 0.12, 0.03
-function S.selfDecoding(gen)
+function S.iAmExtracting(gen)
     local people = _q.FindFirstChild(workspace, _G.IGP)
     local mine = people and _q.FindFirstChild(people, plr.Name)
     local at = mine and _q.FindFirstChild(mine, "Decoding")
     if at and at.Value == gen then return true end
-    for i = 1, S.genSlotCount(gen) do
+    for i = 1, S.machineSideCount(gen) do
         local who = worker(gen, i)
         if who and (who == plr or who == plr.Character) then return true end
     end
@@ -18070,18 +18070,18 @@ function S.selfDecoding(gen)
 end
 local pressedAt = setmetatable({}, { __mode = "k" })
 local function press(gen)
-    if not (gen and gen.Parent) or R.gag() == gen or S.selfDecoding(gen) then return end
+    if not (gen and gen.Parent) or R.gag() == gen or S.iAmExtracting(gen) then return end
     local fine, ping = pcall(plr.GetNetworkPing, plr)
     if tick() - (pressedAt[gen] or 0) < math.max(S.GEN_FIRE_GAP, fine and ping * 2 + 0.05 or 0) then return end
     pressedAt[gen] = tick()
-    local prompts, sides = GetCachedProximityPrompts(gen), S.genSlotCount(gen)
-    local best = sides >= 3 and S.genSlotPrompt(gen, prompts, S.genSlotIndex(gen)) or nil
+    local prompts, sides = rememberedPrompts(gen), S.machineSideCount(gen)
+    local best = sides >= 3 and S.machineSidePrompt(gen, prompts, S.machineSideNumber(gen)) or nil
     if not best then
         local root = sides >= 2 and plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart")
         local least
         for i, p in ipairs(prompts) do
             if p.Parent then
-                local at = root and S.promptPos(p)
+                local at = root and S.promptPlace(p)
                 local worth = (p.Enabled and 0 or 1e6) + (at and (at - root.Position).Magnitude or i / 100)
                 if not least or worth < least then best, least = p, worth end
             end
@@ -18091,24 +18091,24 @@ local function press(gen)
 end
 local function pillow() return (S.pillowUntil or 0) > tick() end
 local ringing
-local function FireGenProximityPrompts(gen)
+local function pressMachinePrompts(gen)
     if pillow() then return end
     press(gen)
     if ringing == gen then return end
     ringing = gen
-    regSpawn(function()
+    noteTask(function()
         local stop = tick() + 2.5
         while ringing == gen and tick() < stop do
             task.wait(S.GEN_FIRE_POLL)
-            if not (gen and gen.Parent) or R.gag() == gen or S.selfDecoding(gen) or S.shActive or S.encounterActive or pillow() or S.genUnsafeByTendril[gen] then break end
+            if not (gen and gen.Parent) or R.gag() == gen or S.iAmExtracting(gen) or S.shActive or S.encounterActive or pillow() or S.genUnsafeByTendril[gen] then break end
             press(gen)
         end
         if ringing == gen then ringing = nil end
     end)
 end
-S.Core.every("machine prompts", 2, function() for _, g in ipairs(S.shAllGens and S.shAllGens() or {}) do GetCachedProximityPrompts(g) end end)
+S.Core.every("machine prompts", 2, function() for _, g in ipairs(S.hideMachines and S.hideMachines() or {}) do rememberedPrompts(g) end end)
 local flag
-local function IsPanicActive()
+local function panicRunning()
     if not (flag and flag.Parent and _q.IsDescendantOf(flag, workspace)) then
         local info = _q.FindFirstChild(workspace, "Info")
         flag = info and _q.FindFirstChild(info, "Panic")
@@ -18116,7 +18116,7 @@ local function IsPanicActive()
     end
     return flag ~= nil and flag.Value == true
 end
-S.IsPanicActive = IsPanicActive
+S.panicRunning = panicRunning
 local function floorRuns()
     local v = R.gfv()
     return v ~= nil and _q.IsA(v, "BoolValue") and v.Value == true
@@ -18129,7 +18129,7 @@ local function nothingFree()
 end
 local wasOn, wasPanic, lastBeat = false, false, tick()
 S.Core.every("floor clock", 0.25, function()
-    local now, on, panic = tick(), floorRuns(), IsPanicActive()
+    local now, on, panic = tick(), floorRuns(), panicRunning()
     local passed = math.min(now - lastBeat, 1)
     lastBeat = now
     if on ~= wasOn then
@@ -18145,14 +18145,14 @@ S.Core.every("floor clock", 0.25, function()
     end
     S.puCapped = S.puUsed >= S.PICKUP_SH_WINDOW and not (S.noGenTPd or nothingFree())
 end, function() return not R.isR end)
-function S.isDyleFloor()
+function S.dyleIsHere()
     local cr = _q.FindFirstChild(workspace, "CurrentRoom")
     return cr ~= nil and _q.FindFirstChild(cr, "DyleMap") ~= nil
 end
-function S.pickupFloorBlocked(collect)
+function S.floorForbidsPickup(collect)
     if not floorRuns() then return false end
-    if S.isDyleFloor() then return true end
-    local panic = IsPanicActive()
+    if S.dyleIsHere() then return true end
+    local panic = panicRunning()
     local used = panic and S.puPanicUsed >= S.PICKUP_PANIC_WINDOW
     if used and not collect then return true end
     if not S.puCapped then return false end
@@ -18163,20 +18163,20 @@ function S.pickupFloorBlocked(collect)
 end
 local centers = {}
 S.Core.World.watch("machines in the center", { match = function(name) return string.find(name, "^TheCenter_R%d+_%d+$") ~= nil end }, function(o) centers[o] = true end, true)
-function S.centerFloor()
+function S.floorHasCentre()
     for o in pairs(centers) do if _q.IsDescendantOf(o, workspace) then return true end; centers[o] = nil end
     return false
 end
-function S.trigOk(key)
-    if key == "encounter" and S.centerFloor() then return false end
+function S.ruleAllows(key)
+    if key == "encounter" and S.floorHasCentre() then return false end
     local when = S.autoTrig and S.autoTrig[key]
-    if not when or when.always or when.panic and IsPanicActive() then return true end
+    if not when or when.always or when.panic and panicRunning() then return true end
     if not when.floorStart then return false end
     if not floorRuns() then return key == "trick" end
     return S.floorStartT ~= nil and tick() - S.floorStartT < S.FLOOR_START_WINDOW
 end
 
-function S.gourdyThreat(m)
+function S.dangerFromGourdy(m)
     if not m then return true end
     local st = _q.FindFirstChild(m, "GourdyState")
     local state = st and _q.IsA(st, "ValueBase") and st.Value or _q.GetAttribute(m, "GourdyState")
@@ -18190,7 +18190,7 @@ S.Core.World.watch("rolling pumpkins", { match = function(name)
     local n = string.lower(name)
     return string.find(n, "rolling", 1, true) ~= nil and string.find(n, "pumpkin", 1, true) ~= nil
 end }, function(o) if _q.IsA(o, "Model") or _q.IsA(o, "BasePart") then rolls[o] = {} end end, true)
-function S.rollingPumpkins()
+function S.pumpkinsRolling()
     local now = os.clock()
     if now - rollT < 0.1 then return rollList end
     rollT, rollList = now, {}
@@ -18211,16 +18211,16 @@ function S.rollingPumpkins()
     end
     return rollList
 end
-function S.pumpkinNear(pos, range)
-    for _, e in ipairs(S.rollingPumpkins()) do
+function S.pumpkinClose(pos, range)
+    for _, e in ipairs(S.pumpkinsRolling()) do
         local d = e.pos - pos
         if math.abs(d.Y) < 40 and d.X * d.X + d.Z * d.Z <= range * range then return true, e end
     end
     return false
 end
-function S.pumpkinThreat(pos, range)
+function S.dangerFromPumpkin(pos, range)
     range = S.pumpkinRadius or range or 45
-    for _, e in ipairs(S.rollingPumpkins()) do
+    for _, e in ipairs(S.pumpkinsRolling()) do
         local d = pos - e.pos
         if math.abs(d.Y) < 40 then
             d = Vector3.new(d.X, 0, d.Z)
@@ -18252,7 +18252,7 @@ for name in string.gmatch("Goob Scraps Bobette BobetteEvent Sprout Dandy Dyle De
 S.BRAVE_NOT.TwistedDessa, S.BRAVE_NOT.TwistedDioda = true, true
 function S.braveSpare(m)
     local style = S.STYLES[S.farmStyle] or S.STYLES[2]
-    if not (style.spare and S.safeHide and S.saferHide) or S.autoDistract or S.icedOver() then return nil end
+    if not (style.spare and S.safeHide and S.saferHide) or S.autoDistract or S.floorIsFrozen() then return nil end
     local info = S.FP.info(m.Name)
     return not (S.BRAVE_NOT[m.Name] or S.farmAway and S.farmAway[m.Name] or info.lethal or info.kill > 7 or not S.eyesOf(m.Name)) and style.spare or nil
 end
@@ -18278,8 +18278,8 @@ local function brave()
     if trip then extra = math.max(0, S.tripSecs - (tick() - trip.t)) * 0.4
     elseif not (gen and gen.Parent) or (_q.GetPivot(gen).Position - root.Position).Magnitude > 16 then return false end
     local at = trip and _q.GetPivot(trip.to).Position or root.Position
-    if IsPanicActive() or S.icedOver() or not S.escReady() or S.isDyleFloor() or S.pumpkinThreat(at, 45) or #S.getThreatPartsNear(at, 45) > 0 then return false end
-    if S.elevTenNear(at) then return false end
+    if panicRunning() or S.floorIsFrozen() or not S.escReady() or S.dyleIsHere() or S.dangerFromPumpkin(at, 45) or #S.dangerPartsAround(at, 45) > 0 then return false end
+    if S.tendrilAtLift(at) then return false end
     local hunters, ours, near = {}, 0, nil
     for _, e in ipairs(Cache.monsterPositions) do
         local v = _q.FindFirstChild(e.model, "ChasingValue")
@@ -18326,23 +18326,23 @@ function S.brave()
     return braveIs
 end
 
-local function GetDangerState()
+local function dangerLevel()
     local n, body = gcc(), plr.Character
     local root = body and _q.FindFirstChild(body, "HumanoidRootPart")
     if n > 0 and S.brave() then n = 0 end
-    local chased, pumpkin = n >= C.chaseCountThreshold, root ~= nil and S.pumpkinThreat(root.Position, 45) == true
+    local chased, pumpkin = n >= C.chaseCountThreshold, root ~= nil and S.dangerFromPumpkin(root.Position, 45) == true
     return chased or pumpkin, chased, n, pumpkin
 end
-function S.escapeNow() return (S.safeTp or S.safeHide) and GetDangerState() == true end
-function S.saferOwnsElev() return S.saferHide == true and S.safeHide == true and S.autoEnabled == true and not S.icedOver() end
+function S.getAwayNow() return (S.safeTp or S.safeHide) and dangerLevel() == true end
+function S.saferHasLift() return S.saferHide == true and S.safeHide == true and S.autoEnabled == true and not S.floorIsFrozen() end
 S.FAR_R = 100
 local farT, far = -99, false
 function S.allFar()
     if os.clock() - farT < 0.1 then return far end
     farT, far = os.clock(), false
     local root = plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart")
-    if not (root and S.shNearestTwistedDist) then return false end
-    local fine, d = pcall(S.shNearestTwistedDist, root.Position)
+    if not (root and S.hideNearestTwisted) then return false end
+    local fine, d = pcall(S.hideNearestTwisted, root.Position)
     if not fine or type(d) ~= "number" then return false end
     far = d > S.FAR_R
     if not far and d > 40 then
@@ -18354,16 +18354,16 @@ end
 local calmAt, chasedBy = 0, 0
 function S.calmHere()
     local root = plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart")
-    if not root or gcc() > 0 or S.seenNow() or not S.onFakeFloor(root) then return false end
+    if not root or gcc() > 0 or S.isSeenNow() or not S.standsOnFalseFloor(root) then return false end
     local ok, sec = pcall(S.FP.secs, root.Position, true)
     return ok and sec > 2
 end
-local function IsInChaseClearWait()
+local function waitingAfterChase()
     if not S.chaseWait then return false end
     local since = tick() - calmAt
     return since < 0.6 or since < K.chaseClearWait and not S.allFar() and not S.calmHere()
 end
-local function UpdateChaseClearState(n)
+local function followChase(n)
     if chasedBy >= C.chaseCountThreshold and n < C.chaseCountThreshold then calmAt, S.chaseWait = tick(), true
     elseif S.chaseWait and tick() - calmAt >= K.chaseClearWait then S.chaseWait = false end
     chasedBy = n
@@ -18395,7 +18395,7 @@ function S.twList(fresh)
         if had[m] or not m.Parent or cfg and cfg.isGrab then return end
         had[m] = true
         local name, harm = m.Name, not (cfg and _G.RZ.ignored(m, cfg))
-        if name == "GourdyMonster" then harm = harm and S.gourdyThreat(m)
+        if name == "GourdyMonster" then harm = harm and S.dangerFromGourdy(m)
         elseif name == "GlistenMonster" then harm = harm and _q.GetAttribute(m, "GlistenActivated") == true and _q.GetAttribute(m, "GlistenInitialized") == true
         elseif name == "AstroMonster" and _q.GetAttribute(m, "_StoryFace") == "Sleep" then return end
         local cf, size = outline(m, body)
@@ -18413,15 +18413,15 @@ function S.twGap(e, pos)
     local p, h = e.cf:PointToObjectSpace(pos), e.size / 2
     return Vector3.new(math.max(math.abs(p.X) - math.min(h.X, 12), 0), math.max(math.abs(p.Y) - math.min(h.Y, 12), 0), math.max(math.abs(p.Z) - math.min(h.Z, 12), 0)).Magnitude
 end
-local function IsTendrilNearGen(at)
+local function tendrilAtMachine(at)
     local tendril, hand = false, false
     for _, t in ipairs(Cache.tendrilPositions) do
         if (t.pos - at).Magnitude <= K.tenGenR then if t.isBlot then hand = true else tendril = true end end
     end
     return tendril, hand
 end
-local function IsCachedMonsterNearPosition(pos, radius, working, farm)
-    if S.pumpkinNear(pos, math.max(radius, 30)) then return true end
+local function twistedAtSpot(pos, radius, working, farm)
+    if S.pumpkinClose(pos, math.max(radius, 30)) then return true end
     for _, e in ipairs(Cache.monsterPositions) do
         local at = e.livePart and e.livePart.Parent and e.livePart.Position or e.pos
         local d = (at - pos).Magnitude
@@ -18449,9 +18449,9 @@ S.Core.every("machines to avoid", 0.5, function()
     local root = plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart")
     if not (S.autoEnabled and root) then crowded = nil return end
     for g, till in pairs(S.genAvoid) do
-        if not g.Parent or tick() >= till or not S.twistedNearGen(Cache.genPivotCache[g] or _q.GetPivot(g).Position, C.genApproachClearRadius) then S.genAvoid[g] = nil end
+        if not g.Parent or tick() >= till or not S.twistedByMachine(Cache.genPivotCache[g] or _q.GetPivot(g).Position, C.genApproachClearRadius) then S.genAvoid[g] = nil end
     end
-    local gen, d = R.gag() or Cache.lastPositionedFarm, S.shNearestTwistedDist and S.shNearestTwistedDist(root.Position)
+    local gen, d = R.gag() or Cache.lastPositionedFarm, S.hideNearestTwisted and S.hideNearestTwisted(root.Position)
     if gen and gen.Parent and d and d < S.GEN_STUCK_R then
         crowded, crowdedT = crowded or tick(), tick()
         if tick() - crowded >= S.GEN_STUCK_T then S.genAvoid[gen], crowded = tick() + S.GEN_AVOID_T, nil end
@@ -18461,27 +18461,27 @@ end, function() return not R.isR end)
 S.THREAT_PART_NAMES = {}
 for name in string.gmatch("DessaLungeLane DessaThrowRing DessaDiveRing DessaDiveRingOuter LungeLane BobetteSnowballRing LethalShockWave DiodaBurstRing DiodaSweepRing DiodaBeamAim DiodaDropRing DiodaDropRingOuter DiodaDropRightOuter DiodaBoltRing", "%a+") do S.THREAT_PART_NAMES[name] = true end
 local thrown = {}
-function S.addThreatPart(o) thrown[o] = true end
-function S.threatGone(o) return not _q.IsDescendantOf(o, workspace) or o.Name == "BobetteSnowballRing" and o.Transparency >= 0.99 end
-function S.getThreatPartsCache()
+function S.noteDangerPart(o) thrown[o] = true end
+function S.dangerIsOver(o) return not _q.IsDescendantOf(o, workspace) or o.Name == "BobetteSnowballRing" and o.Transparency >= 0.99 end
+function S.knownDangerParts()
     local list = {}
     for o in pairs(thrown) do
-        if not o.Parent then thrown[o] = nil elseif not S.threatGone(o) then list[#list + 1] = o end
+        if not o.Parent then thrown[o] = nil elseif not S.dangerIsOver(o) then list[#list + 1] = o end
     end
     return list
 end
-function S.refreshThreatPartsCache() end
-function S.getThreatPartsNear(pos, radius)
+function S.rescanDangerParts() end
+function S.dangerPartsAround(pos, radius)
     local list = {}
-    for _, o in ipairs(S.getThreatPartsCache()) do
+    for _, o in ipairs(S.knownDangerParts()) do
         local d = (o.Position - pos).Magnitude
         if d <= radius then list[#list + 1] = { part = o, dist = d } end
     end
     return list
 end
 S.ATTACK_AVOID_R = 12
-function S.attackPartNear(pos, margin)
-    for _, o in ipairs(pos and S.getThreatPartsCache() or {}) do
+function S.attackPartAt(pos, margin)
+    for _, o in ipairs(pos and S.knownDangerParts() or {}) do
         local p, h = o.CFrame:PointToObjectSpace(pos), o.Size / 2
         local out = Vector3.new(math.max(math.abs(p.X) - h.X, 0), math.max(math.abs(p.Y) - h.Y, 0), math.max(math.abs(p.Z) - h.Z, 0))
         if out.Magnitude <= (margin or S.ATTACK_AVOID_R) then return true, o end
@@ -18568,7 +18568,7 @@ do
         if losCached(model, mp, pos) then return true end
         local reach = math.max(S.WALL_NEAR, r * S.WALL_K)
         if d <= reach then return true end
-        local ok, pp = pcall(S.shMonPred, { model = model }, mp)
+        local ok, pp = pcall(S.hideForecast, { model = model }, mp)
         return ok and (pp - pos).Magnitude <= reach
     end
 end
@@ -18628,13 +18628,13 @@ do
         if _q.GetAttribute(model, "Chasing") == true then
             local cv = _q.FindFirstChild(model, "ChasingValue")
             local who = cv and _q.IsA(cv, "ObjectValue") and cv.Value
-            if not who or S.isMe(who) then return false end
+            if not who or S.isLocalPerson(who) then return false end
         end
         local kill = S.FP.info(model.Name).kill
         if kill >= 12 or (mp - pos).Magnitude <= kill + S.WALL_HIT then return false end
         refresh()
         if not hidden(mp, pos) then return false end
-        local okP, pp = pcall(S.shMonPred, { model = model }, mp)
+        local okP, pp = pcall(S.hideForecast, { model = model }, mp)
         if okP and pp and (pp - mp).Magnitude > 1 then
             for _, k in ipairs({ 0.5, 1 }) do
                 local q = mp + (pp - mp) * k
@@ -18690,12 +18690,12 @@ do
         local size = _q.IsA(p, "Model") and p:GetExtentsSize() or p.Size
         local kind = string.find(p.Name, "Snowball", 1, true) and "ball" or "stomp"
         B.list[p] = { part = p, kind = kind, t = clock(), r = math.clamp(math.max(size.X, size.Y, size.Z) / 2, B.WIDE[kind], 12) }
-        if kind == "stomp" and _q.IsA(p, "BasePart") and S.addThreatPart then S.addThreatPart(p) end
+        if kind == "stomp" and _q.IsA(p, "BasePart") and S.noteDangerPart then S.noteDangerPart(p) end
     end
     B.add = add
     S.Core.World.watch("bobette attacks", { match = isRing }, add, true)
-    local goneBefore = S.threatGone
-    function S.threatGone(p)
+    local goneBefore = S.dangerIsOver
+    function S.dangerIsOver(p)
         local e = B.list[p]
         if e and clock() - e.t > B.LAND[e.kind] + 1 then return true end
         return goneBefore(p)
@@ -18801,8 +18801,8 @@ do
     function B.may(root, hum)
         if not (S.X and S.X.bobDodge) or hum.Health <= 0 or hum.Sit then return false end
         if S.distractBusy or S.machineFalling or S.autoEnabled and S.safeHide or S.elevEscapeBusy then return false end
-        if S.shBusy and S.shBusy() or S.elevMoving and S.elevMoving() or S.shActive then return false end
-        local real = S.realElevBase and S.realElevBase()
+        if S.hideIsBusy and S.hideIsBusy() or S.liftIsMoving and S.liftIsMoving() or S.shActive then return false end
+        local real = S.trueLiftFloor and S.trueLiftFloor()
         return not (real and R.ibb and R.ibb(real, root.Position))
     end
     local tell, tellAt = nil, -9
@@ -18890,7 +18890,7 @@ do
             spot.Visible = true
         elseif spot and spot.Visible then spot.Visible = false end
     end
-    S.regGame(function()
+    S.noteGameLink(function()
         while true do
             if S.X and S.X.bobDodge then
                 local near = next(B.list) ~= nil or #Tags:GetTagged("BlueBobetteFx") > 0
@@ -18952,11 +18952,11 @@ do
             if here then turned[model] = os.clock() + 3 end
             return false
         end
-        local ok, pp = pcall(S.shMonPred, { model = model }, cf.Position)
+        local ok, pp = pcall(S.hideForecast, { model = model }, cf.Position)
         return not ok or (pos - pp).Magnitude > d - 4
     end
 end
-function S.twistedNearGen(pos, radius, _, fresh)
+function S.twistedByMachine(pos, radius, _, fresh)
     local smart = radius == C.genApproachClearRadius and S.sightOn()
     local ours = smart and Cache.lastPositionedFarm
     local here = ours and ours.Parent and ((Cache.genPivotCache[ours] or _q.GetPivot(ours).Position) - pos).Magnitude < 3 or false
@@ -18966,11 +18966,11 @@ function S.twistedNearGen(pos, radius, _, fresh)
             if S.twGap(e, pos) <= reach and S.monReach(e.obj, at, pos, math.max(reach, (at - pos).Magnitude)) and not (smart and S.unseen(e.obj, e.cf, pos, here)) then return true, e.obj end
         end
     end
-    local hit = S.getThreatPartsNear(pos, radius)[1]
+    local hit = S.dangerPartsAround(pos, radius)[1]
     if hit then return true, hit.part end
     return false
 end
-local function IsCachedMonsterNearGen(at, radius)
+local function twistedAtMachine(at, radius)
     local smart = radius == C.genApproachClearRadius
     local ours = smart and Cache.lastPositionedFarm ~= nil and R.gag() == Cache.lastPositionedFarm
     for _, e in ipairs(Cache.monsterPositions) do
@@ -18978,7 +18978,7 @@ local function IsCachedMonsterNearGen(at, radius)
         local from = live and live.Position or e.pos
         if e.farmEligible and (from - at).Magnitude <= radius and S.monReach(e.model, from, at, radius) and not (smart and live and S.unseen(e.model, live.CFrame, at, ours)) then return true end
     end
-    return S.twistedNearGen(at, radius)
+    return S.twistedByMachine(at, radius)
 end
 function S.bag()
     local all = _q.FindFirstChild(workspace, _G.IGP)
@@ -18993,19 +18993,19 @@ function S.pockets(bag)
     end
     return out
 end
-local function IsInventoryFull()
+local function bagIsFull()
     local slots = S.pockets(S.bag())
     for _, s in pairs(slots) do if not s.item then return false end end
     return next(slots) ~= nil
 end
-local BuildOrientedCFrame, FindFakeElevatorBasePart, updateDandyInvisWallCollision, DoAutoBuyV15
+local turnedPoint, falseLiftFloor, passShopWalls, shopStep
 function S.roomFolders(name)
     local out, rooms = {}, _q.FindFirstChild(workspace, "CurrentRoom")
     for _, room in ipairs(rooms and _q.GetChildren(rooms) or {}) do out[#out + 1] = _q.FindFirstChild(room, name) end
     return out
 end
-function S.roomChild(name) return S.roomFolders(name)[1] end
-function S.floorIdle()
+function S.inRoom(name) return S.roomFolders(name)[1] end
+function S.floorIsQuiet()
     local on = R.gfv()
     return on ~= nil and _q.IsA(on, "BoolValue") and on.Value == false
 end
@@ -19047,8 +19047,8 @@ local function level(v)
     v = Vector3.new(v.X, 0, v.Z)
     return v.Magnitude > 0.001 and v.Unit or Vector3.new(0, 0, 1)
 end
-function BuildOrientedCFrame(at, like) return like and CFrame.lookAt(at, at + level(like.LookVector)) or CFrame.new(at) end
-function S.elevFrontCF(base, at)
+function turnedPoint(at, like) return like and CFrame.lookAt(at, at + level(like.LookVector)) or CFrame.new(at) end
+function S.pointBeforeLift(base, at)
     local m = base and _q.FindFirstAncestorOfClass(base, "Model")
     local front = m and m.PrimaryPart
     local look = front and front.CFrame.LookVector or base and -base.CFrame.RightVector or Vector3.zero
@@ -19058,27 +19058,27 @@ function S.overPart(part, pos, low, high)
     local p = part.CFrame:PointToObjectSpace(pos)
     return math.abs(p.X) <= part.Size.X / 2 and math.abs(p.Z) <= part.Size.Z / 2 and p.Y > low and p.Y < high
 end
-function S.emergencyBasePart()
+function S.backupFloorPart()
     local p = _q.FindFirstChild(workspace, "smb_FakeElevEmergencyBase") or S.floorRuns() and R.skyPad() or nil
     if not (p and _q.IsA(p, "BasePart")) then return nil end
     p.Anchored, p.CanCollide, p.Transparency = true, true, 1
     if S.skate then S.skate.place(p) end
     return p
 end
-function S.panicHidePart()
+function S.panicSpotPart()
     if C.panicHideInEmergencyBase == false then return nil end
-    return S.emergencyBasePart()
+    return S.backupFloorPart()
 end
-function S.panicHideCF(pad) return CFrame.new(pad.Position + Vector3.new(0, 3, 0)) end
-function S.onPanicHidePart(root, pad) return root ~= nil and pad ~= nil and pad.Parent ~= nil and S.overPart(pad, root.Position, 0, 15) end
-function FindFakeElevatorBasePart()
+function S.panicSpotPoint(pad) return CFrame.new(pad.Position + Vector3.new(0, 3, 0)) end
+function S.standsOnPanicSpot(root, pad) return root ~= nil and pad ~= nil and pad.Parent ~= nil and S.overPart(pad, root.Position, 0, 15) end
+function falseLiftFloor()
     local name, list = K.fakeElevMdl, {}
     local folder = _q.FindFirstChild(workspace, "Elevators")
     list[1] = folder and _q.FindFirstChild(folder, name)
     list[#list + 1] = _q.FindFirstChild(workspace, name)
     for _, m in ipairs(S.fakeElevModels()) do if m.Name == name or m.Name == "LabElevator" then list[#list + 1] = m end end
     for _, m in ipairs(list) do
-        if not S.labElevBlocked(m) then
+        if not S.labLiftShut(m) then
             local inside = _q.FindFirstChild(m, name) or m
             local floor = _q.FindFirstChild(inside, K.elevBase, true) or _q.FindFirstChild(m, "Floor", true)
             if floor and _q.IsA(floor, "BasePart") then
@@ -19087,21 +19087,21 @@ function FindFakeElevatorBasePart()
             end
         end
     end
-    return S.emergencyBasePart()
+    return S.backupFloorPart()
 end
-function S.anyElevTpOn()
+function S.anyLiftWarpOn()
     for _, k in ipairs({ "autoEnabled", "safeTp", "autoPanicTp", "autoEncounter", "fireStop", "pickupEnabled" }) do if S[k] then return true end end
     return false
 end
 
 local wall, wasSolid
-function updateDandyInvisWallCollision(open)
+function passShopWalls(open)
     if wall and not (open and wall.Parent) then
         if wall.Parent then wall.CanCollide = wasSolid end
         wall = nil
     end
     if not open or wall then return end
-    local base = S.realElevBase()
+    local base = S.trueLiftFloor()
     for _, at in ipairs({ _q.FindFirstChild(workspace, K.storeFld) or false, _q.FindFirstChild(workspace, "DandyStore") or false, base and base.Parent or false }) do
         local w = at and _q.FindFirstChild(at, "Invisible", true)
         if w and _q.IsA(w, "BasePart") then
@@ -19110,7 +19110,7 @@ function updateDandyInvisWallCollision(open)
         end
     end
 end
-function DoAutoBuyV15(root) if not (S.aeRunning and S.aeRunning()) then S.safeErrand("shop", R.dab, root) end end
+function shopStep(root) if not (S.encounterBusy and S.encounterBusy()) then S.tripIsSafe("shop", R.dab, root) end end
 function S.buyBlocked(name)
     for _, e in ipairs(P.bbl) do if e.name == name then return e.blacklisted == true end end
     return false
@@ -19120,19 +19120,19 @@ function S.buyTier(name)
     return 999
 end
 
-function S.safeErrand(name, fn, ...)
+function S.tripIsSafe(name, fn, ...)
     local ok, why = pcall(fn, ...)
     if not ok then S.Core.report(name, why) end
     return ok
 end
 local lastStop = -99
-function S.errandMayStop()
+function S.tripMayEnd()
     if not R.gag() then return true end
-    if not S.eventPrioOn() or tick() - lastStop < 15 then return false end
+    if not S.eventFirstEnabled() or tick() - lastStop < 15 then return false end
     lastStop = tick()
     return true
 end
-function S.stopDecodeNow()
+function S.quitMachineNow()
     local gen, till = R.gag(), tick() + 1.5
     if not gen then return end
     while gen and tick() < till do
@@ -19146,10 +19146,10 @@ end
 local TAKEN = { "machineFalling", "pickingUp", "frontBusy", "gigiBusy", "collectBusy", "totBusy", "shActive", "shFleeing", "encounterActive" }
 function S.toonFree()
     for _, k in ipairs(TAKEN) do if S[k] then return false end end
-    if (S.dessaClaimT or 0) > tick() or S.elevHolds() or S.shBusy() or (S.aeRunning and S.aeRunning()) then return false end
-    return not (IsPanicActive() or IsInChaseClearWait() or GetDangerState())
+    if (S.dessaClaimT or 0) > tick() or S.waitsInLift() or S.hideIsBusy() or (S.encounterBusy and S.encounterBusy()) then return false end
+    return not (panicRunning() or waitingAfterChase() or dangerLevel())
 end
-function S.sideErrandOk() return not S.ichBusy() and S.toonFree() end
+function S.sideTripAllowed() return not S.ichorTripBusy() and S.toonFree() end
 end
 places()
 S.PRES = { folderName = "Christmas26Presents", presentName = "Christmas26Present", treeName = "Christmas26GiftTree", reach = 6 }
@@ -19160,17 +19160,17 @@ S.giftTried, S.tokenTried = setmetatable({}, { __mode = "k" }), setmetatable({},
 local function treats()
 local INFO = function() return _q.FindFirstChild(workspace, "Info") end
 local function mine() local ch = plr.Character; return ch and _q.FindFirstChild(ch, "HumanoidRootPart") end
-local function endNow() return GetDangerState() or IsPanicActive() end
+local function endNow() return dangerLevel() or panicRunning() end
 local function trip(flag, stops, on, visit, o)
     S[flag] = true
-    regSpawn(function()
+    noteTask(function()
         local root = mine()
         local from, last = root and root.CFrame, nil
-        S.safeErrand(flag, function()
+        S.tripIsSafe(flag, function()
             if not root then return end
-            S.stopDecodeNow()
-            local pose = o.under and S.underBegin()
-            S.safeErrand(flag, function()
+            S.quitMachineNow()
+            local pose = o.under and S.goBelowFloor()
+            S.tripIsSafe(flag, function()
                 for _ = 1, stops do
                     root = mine()
                     if not root or not on() or (S.dessaClaimT or 0) > tick() or endNow() then return end
@@ -19180,24 +19180,24 @@ local function trip(flag, stops, on, visit, o)
                     if not more then return end
                 end
             end)
-            if pose then S.underEnd(pose) end
+            if pose then S.comeBackUp(pose) end
             root = mine()
-            if root and last and (root.Position - last).Magnitude < 15 and not S.escapeNow() and not S.panicLate() then (o.home or S.elevGo)(root, from) end
+            if root and last and (root.Position - last).Magnitude < 15 and not S.getAwayNow() and not S.panicAlmostOver() then (o.home or S.rideToLift)(root, from) end
         end)
         S[flag] = false
     end)
 end
-function S.presThreat(pos)
+function S.presentDanger(pos)
     local function ask(fn, ...) local ok, v = pcall(fn, ...); if ok then return v end return nil end
-    if ask(S.shTenOk, pos.X, pos.Z) == false or ask(S.attackPartNear, pos, S.ATTACK_AVOID_R) == true then return true end
-    return ask(S.shTwistedNear, pos, 4, true) and true or false
+    if ask(S.hideTendrilFine, pos.X, pos.Z) == false or ask(S.attackPartAt, pos, S.ATTACK_AVOID_R) == true then return true end
+    return ask(S.hideTwistedWithin, pos, 4, true) and true or false
 end
 
 local tries = setmetatable({}, { __mode = "k" })
 local shown = setmetatable({}, { __mode = "k" })
 local lost, lostT, nextPres = 0, -99, 0
 local function note(p) local t = tries[p] or { n = 0, hold = 0 }; tries[p] = t; return t end
-function S.presMiss(p) note(p).n += 1 end
+function S.presentFailed(p) note(p).n += 1 end
 local function pieces()
     local n = 0
     for _, c in ipairs(plr.Character and _q.GetChildren(plr.Character) or {}) do
@@ -19208,7 +19208,7 @@ local function pieces()
     end
     return n
 end
-local function placeOf(p, prompt) return S.promptPos(prompt) or _q.GetPivot(p).Position end
+local function placeOf(p, prompt) return S.promptPlace(prompt) or _q.GetPivot(p).Position end
 local function lies(p, prompt)
     if not (prompt and prompt.Enabled and _q.IsDescendantOf(p, workspace) and _q.IsDescendantOf(prompt, p)) then return false end
     local part = shown[p]
@@ -19219,19 +19219,19 @@ local function lies(p, prompt)
     end
     return false
 end
-function S.presGone(act)
+function S.presentVanished(act)
     return not lies(act.inst, act.prompt) or (placeOf(act.inst, act.prompt) - act.pos).Magnitude > 4
 end
 local function tree(from)
-    if not S.autoPlacePresents or tick() - S.presPlaceFailT < 10 or pieces() == 0 or S.giftCheerHeld() or S.giftOwns(from) then return nil end
-    local f = S.roomChild(S.PRES.folderName)
+    if not S.autoPlacePresents or tick() - S.presPlaceFailT < 10 or pieces() == 0 or S.cheerGiftHeld() or S.giftInCharge(from) then return nil end
+    local f = S.inRoom(S.PRES.folderName)
     local t = f and _q.FindFirstChild(f, S.PRES.treeName)
     local prompt = t and _q.FindFirstChild(t, "UnderTree") and _q.FindFirstChildOfClass(t.UnderTree, "ProximityPrompt")
     if not (prompt and prompt.Enabled) then return nil end
     return { kind = "place", inst = t, prompt = prompt, pos = placeOf(t, prompt) }
 end
 local function nearest(from)
-    local f, now, list = S.roomChild(S.PRES.folderName), tick(), {}
+    local f, now, list = S.inRoom(S.PRES.folderName), tick(), {}
     for _, p in ipairs(f and _q.GetChildren(f) or {}) do
         local t = tries[p]
         if p.Name == S.PRES.presentName and not (t and (t.n >= 5 or now < t.hold)) then
@@ -19244,53 +19244,53 @@ local function nearest(from)
     end
     table.sort(list, function(a, b) return a.d < b.d end)
     for _, act in ipairs(list) do
-        if not S.presThreat(act.pos) then return act end
+        if not S.presentDanger(act.pos) then return act end
         note(act.inst).hold = now + 2
     end
     return nil
 end
-function S.presAction(from)
+function S.presentStep(from)
     if tick() - lostT > 20 then lost = 0 end
     local home = tree(from)
-    if home and S.presThreat(home.pos) then home = nil end
+    if home and S.presentDanger(home.pos) then home = nil end
     if home and lost >= 2 then return home end
     return S.autoPickupPresents and nearest(from) or home
 end
 local function beside(act)
     local root = mine()
-    if not root or endNow() or S.presThreat(act.pos) then return false end
-    S.underAt(root, act.pos)
+    if not root or endNow() or S.presentDanger(act.pos) then return false end
+    S.belowFloorAt(root, act.pos)
     return true
 end
 local function press(prompt) if prompt.Parent and prompt.Enabled then fireOnePrompt(prompt) end end
-function S.presPick(act)
+function S.presentTake(act)
     local had = pieces()
     local function got() return pieces() > had end
-    local function over() return endNow() or S.presGone(act) end
-    local fall = not S.icedOver()
+    local function over() return endNow() or S.presentVanished(act) end
+    local fall = not S.floorIsFrozen()
     local till = tick() + (fall and 0.5 or 2)
     while tick() < till and not got() and not over() do
         if not beside(act) then note(act.inst).hold = tick() + 2; return false end
         press(act.prompt)
         task.wait(0.05)
     end
-    if fall and not got() and not over() and not S.presThreat(act.pos) then
+    if fall and not got() and not over() and not S.presentDanger(act.pos) then
         local nextT = 0
-        S.giftViaTp(act.inst, function()
+        S.giftsByWarp(act.inst, function()
             if got() then return true end
             if tick() >= nextT then nextT = tick() + 0.05; press(act.prompt) end
             return false
         end, over, function() return act.pos end, function() return S.autoPickupPresents == true end)
-        if S.presGone(act) then task.wait(0.15) end
+        if S.presentVanished(act) then task.wait(0.15) end
     end
     if got() then lost, tries[act.inst] = 0, nil; return true end
-    if not over() then S.presMiss(act.inst); lost, lostT = lost + 1, tick() end
+    if not over() then S.presentFailed(act.inst); lost, lostT = lost + 1, tick() end
     return false
 end
-function S.presPlace(act)
+function S.presentPutDown(act)
     local left, till = pieces(), tick() + 2
     while tick() < till do
-        if S.giftCheerHeld() or endNow() then return false end
+        if S.cheerGiftHeld() or endNow() then return false end
         if not (act.prompt.Parent and act.prompt.Enabled) or not beside(act) then break end
         press(act.prompt)
         task.wait(0.05)
@@ -19302,15 +19302,15 @@ function S.presPlace(act)
     return false
 end
 local function presentsOn() return S.autoEnabled and (S.autoPickupPresents or S.autoPlacePresents) end
-function S.presentsTP()
+function S.warpForPresents()
     if not presentsOn() or S.presentBusy or tick() < nextPres then return end
     nextPres = tick() + 1
     local root = mine()
-    if not root or not S.sideErrandOk() or not S.presAction(root.Position) or not S.errandMayStop() then return end
+    if not root or not S.sideTripAllowed() or not S.presentStep(root.Position) or not S.tripMayEnd() then return end
     trip("presentBusy", 12, presentsOn, function(me)
-        local act = S.presAction(me.Position)
+        local act = S.presentStep(me.Position)
         if not act then return false end
-        if act.kind == "pick" then S.presPick(act) else return S.presPlace(act) end
+        if act.kind == "pick" then S.presentTake(act) else return S.presentPutDown(act) end
         return true
     end, { under = true })
 end
@@ -19321,9 +19321,9 @@ local function giftEvent()
     local r = f and _q.FindFirstChild(f, "Christmas26Gift")
     return r and _q.IsA(r, "BaseRemoteEvent") and r or nil
 end
-function S.giftConfigured() return giftEvent() ~= nil end
-function S.giftCarrying() return plr.Character ~= nil and _q.GetAttribute(plr.Character, "Christmas26Present") ~= nil end
-function S.giftEventOn() local i = INFO(); return i ~= nil and _q.GetAttribute(i, "Christmas26") == true end
+function S.giftIsSetUp() return giftEvent() ~= nil end
+function S.holdsGift() return plr.Character ~= nil and _q.GetAttribute(plr.Character, "Christmas26Present") ~= nil end
+function S.giftEventRuns() local i = INFO(); return i ~= nil and _q.GetAttribute(i, "Christmas26") == true end
 local function room(m)
     local used, free = 0, 0
     local bag = _q.FindFirstChild(m, "Inventory")
@@ -19334,7 +19334,7 @@ local function room(m)
     end
     return used, free
 end
-function S.giftTarget(from)
+function S.whoGetsGift(from)
     local all, any, most = _q.FindFirstChild(workspace, _G.IGP or "InGamePlayers"), S.giftMax == 0, S.giftMax or 1
     local best, model, bestD
     for _, m in ipairs(all and _q.GetChildren(all) or {}) do
@@ -19343,7 +19343,7 @@ function S.giftTarget(from)
         if p and root and hum and hum.Health > 0 and tick() - (S.giftTried[p] or -99) >= S.GIFT.playerWait then
             local used, free = room(m)
             local d = (root.Position - from).Magnitude + (free > 0 and 0 or 1e5)
-            if (any or (free > 0 and used < most)) and (not bestD or d < bestD) and not S.presThreat(root.Position) then best, model, bestD = p, m, d end
+            if (any or (free > 0 and used < most)) and (not bestD or d < bestD) and not S.presentDanger(root.Position) then best, model, bestD = p, m, d end
         end
     end
     return best, model
@@ -19356,41 +19356,41 @@ local function floorEnds()
     if left <= 0 then return need.Value > 0 end
     for _, g in ipairs(Cache.genList) do
         if g.Parent then
-            local have, want, ready = GetCachedGenStats(g)
+            local have, want, ready = rememberedMachineStats(g)
             if not ready then parts[#parts + 1] = want and want > 0 and (have or 0) / want or 0 end
         end
     end
     table.sort(parts, function(a, b) return a > b end)
     return (parts[left] or 0) >= 0.5
 end
-function S.giftCheerHeld()
+function S.cheerGiftHeld()
     local limit, i = S.giftCheerBelow or 0, INFO()
     local cheer, most = i and _q.GetAttribute(i, "Cheer"), i and _q.GetAttribute(i, "CheerMax")
     if not S.autoGiftPresents or limit <= 0 or type(cheer) ~= "number" or type(most) ~= "number" or most <= 0 then return false end
     return cheer / most * 100 > limit and not floorEnds()
 end
-function S.giftOwns(from)
-    return S.autoGiftPresents == true and S.giftConfigured() and S.giftEventOn() and not S.giftCheerHeld() and S.giftTarget(from) ~= nil
+function S.giftInCharge(from)
+    return S.autoGiftPresents == true and S.giftIsSetUp() and S.giftEventRuns() and not S.cheerGiftHeld() and S.whoGetsGift(from) ~= nil
 end
 do
     local function quick(p)
         if not S.autoGiftPresents then return end
         local text = (p.Name .. " " .. p.ActionText .. " " .. p.ObjectText):lower()
-        if text:find("gi[fv][te]") or text:find("present") then S.instantPrompt(p) end
+        if text:find("gi[fv][te]") or text:find("present") then S.makePromptInstant(p) end
     end
     S.Core.World.watch("gift prompts", { class = "ProximityPrompt" }, function(p) if S.autoGiftPresents then task.defer(quick, p) end end)
-    regC(game:GetService("ProximityPromptService").PromptShown, quick)
+    noteLink(game:GetService("ProximityPromptService").PromptShown, quick)
 end
-function S.giftGive(p, model, stay)
+function S.handOverGift(p, model, stay)
     local remote, had = giftEvent(), pieces()
     if not remote then return false end
-    local function given() return not S.giftCarrying() or pieces() < had end
+    local function given() return not S.holdsGift() or pieces() < had end
     local function aim() pcall(remote.FireServer, remote, "Aim", model) end
     local function give() pcall(remote.FireServer, remote, "Give", model, "Generic:" .. math.random(1, 11)) end
     local function reach()
         local me, their = mine(), model.Parent and _q.FindFirstChild(model, "HumanoidRootPart")
-        if not (me and their) or endNow() or S.presThreat(their.Position) then return nil end
-        if not stay then S.underAt(me, their.Position) end
+        if not (me and their) or endNow() or S.presentDanger(their.Position) then return nil end
+        if not stay then S.belowFloorAt(me, their.Position) end
         return (me.Position - their.Position).Magnitude <= S.GIFT.giveRange
     end
     local t0 = tick()
@@ -19400,9 +19400,9 @@ function S.giftGive(p, model, stay)
         if there and tick() - t0 < 0.5 then aim(); give() end
         task.wait(0.03)
     end
-    if not given() and not stay and not S.icedOver() and reach() ~= nil then
+    if not given() and not stay and not S.floorIsFrozen() and reach() ~= nil then
         local nextT, aimed = 0, false
-        S.giftViaTp(model, function()
+        S.giftsByWarp(model, function()
             if given() then return true end
             if tick() >= nextT then
                 if aimed then give() else aim() end
@@ -19415,36 +19415,36 @@ function S.giftGive(p, model, stay)
     S.giftTried[p] = tick() - S.GIFT.playerWait + 3
     return false
 end
-local function giftsOn() return S.autoEnabled and S.autoGiftPresents and S.giftCarrying() end
-function S.giftTP()
+local function giftsOn() return S.autoEnabled and S.autoGiftPresents and S.holdsGift() end
+function S.warpForGift()
     if not giftsOn() or S.presentBusy or tick() < nextGift then return end
     nextGift = tick() + 0.4
     local root = mine()
-    if not root or not S.sideErrandOk() or not S.giftOwns(root.Position) or not S.errandMayStop() then return end
+    if not root or not S.sideTripAllowed() or not S.giftInCharge(root.Position) or not S.tripMayEnd() then return end
     trip("presentBusy", 4, giftsOn, function(me)
-        if not S.giftOwns(me.Position) then return false end
-        local p, model = S.giftTarget(me.Position)
+        if not S.giftInCharge(me.Position) then return false end
+        local p, model = S.whoGetsGift(me.Position)
         if not p then return false end
         S.giftTried[p] = tick()
-        if S.giftGive(p, model, false) and S.giftMax == 0 then S.giftTried[p] = nil end
+        if S.handOverGift(p, model, false) and S.giftMax == 0 then S.giftTried[p] = nil end
         return true
     end, { under = true })
     nextGift = tick() + 0.05
 end
 
 local nextTape = 0
-function S.tokenMiss(o) S.tokenTried[o] = (S.tokenTried[o] or 0) + 1 end
+function S.tokenFailed(o) S.tokenTried[o] = (S.tokenTried[o] or 0) + 1 end
 local function handle(o)
     if _q.IsA(o, "BasePart") then return o end
     local touch = _q.FindFirstChildWhichIsA(o, "TouchTransmitter", true)
     return touch and touch.Parent or _q.IsA(o, "Model") and o.PrimaryPart or _q.FindFirstChildWhichIsA(o, "BasePart", true)
 end
-function S.tokenNextItem(from)
-    local f, best, bestD = S.roomChild(S.TOKEN.folderName), nil, nil
+function S.nextToken(from)
+    local f, best, bestD = S.inRoom(S.TOKEN.folderName), nil, nil
     for _, o in ipairs(f and _q.GetChildren(f) or {}) do
         local part = o.Name == S.TOKEN.itemName and (S.tokenTried[o] or 0) < 3 and handle(o)
         local d = part and (part.Position - from).Magnitude
-        if d and (not bestD or d < bestD) and not S.presThreat(part.Position) then best, bestD = { o = o, part = part, pos = part.Position }, d end
+        if d and (not bestD or d < bestD) and not S.presentDanger(part.Position) then best, bestD = { o = o, part = part, pos = part.Position }, d end
     end
     return best
 end
@@ -19456,43 +19456,43 @@ function S.touchThing(root, o, part)
     task.wait(0.05)
     for _, p in ipairs(parts) do if p.Parent and root.Parent then firetouchinterest(root, p, 1) end end
 end
-function S.tokenCheckTaken(it, root, stop)
+function S.tokenWasTaken(it, root, stop)
     local till, stand = tick() + 2, it.pos + Vector3.new(0, 1, 0)
     while it.o.Parent and tick() < till do
-        if not root.Parent or S.presThreat(it.pos) or (stop or GetDangerState)() == true then return false end
-        if not S.machineFalling and (root.Position - stand).Magnitude > 4 then R.TpTo(root, CFrame.new(stand)) end
+        if not root.Parent or S.presentDanger(it.pos) or (stop or dangerLevel)() == true then return false end
+        if not S.machineFalling and (root.Position - stand).Magnitude > 4 then R.warpTo(root, CFrame.new(stand)) end
         S.touchThing(root, it.o, it.part)
         task.wait(0.05)
     end
     if not it.o.Parent then return true end
-    S.tokenMiss(it.o)
+    S.tokenFailed(it.o)
     return false
 end
 function S.touchTrip(root, pos, stop)
     local till = tick() + 12
     while S.machineFalling and tick() < till do task.wait(0.03) end
-    if not S.saferOwnsElev() or S.floorIdle() or (root.Position - pos).Magnitude <= 12 then return R.TpTo(root, CFrame.new(pos)) end
+    if not S.saferHasLift() or S.floorIsQuiet() or (root.Position - pos).Magnitude <= 12 then return R.warpTo(root, CFrame.new(pos)) end
     local nextT, hot = 0, false
-    local there = S.machineFallTp(root, CFrame.new(pos), false, function()
-        if tick() >= nextT then nextT, hot = tick() + 0.1, S.panicLate() or stop() == true end
+    local there = S.dropOntoMachine(root, CFrame.new(pos), false, function()
+        if tick() >= nextT then nextT, hot = tick() + 0.1, S.panicAlmostOver() or stop() == true end
         return hot
     end)
     while not there and S.machineFalling and tick() < till do task.wait(0.03) end
     return there
 end
 local function tapesOn() return S.autoEnabled and S.autoPickupTapeSupply end
-function S.tokenTP()
-    if not tapesOn() or S.eventPrioOn() or S.tokenBusy or tick() < nextTape then return end
+function S.warpForToken()
+    if not tapesOn() or S.eventFirstEnabled() or S.tokenBusy or tick() < nextTape then return end
     nextTape = tick() + 1
     local root = mine()
-    if not root or not S.sideErrandOk() or (S.seenNow and S.seenNow()) or not S.tokenNextItem(root.Position) or not S.errandMayStop() then return end
+    if not root or not S.sideTripAllowed() or (S.isSeenNow and S.isSeenNow()) or not S.nextToken(root.Position) or not S.tripMayEnd() then return end
     trip("tokenBusy", 12, tapesOn, function(me)
-        local it = S.tokenNextItem(me.Position)
+        local it = S.nextToken(me.Position)
         if not it then return false end
-        local function bad() return not it.o.Parent or S.presThreat(it.pos) end
-        if S.touchTrip(me, it.pos + Vector3.new(0, 1, 0), bad) then S.tokenCheckTaken(it, me) elseif it.o.Parent then S.tokenMiss(it.o) end
+        local function bad() return not it.o.Parent or S.presentDanger(it.pos) end
+        if S.touchTrip(me, it.pos + Vector3.new(0, 1, 0), bad) then S.tokenWasTaken(it, me) elseif it.o.Parent then S.tokenFailed(it.o) end
         return true
-    end, { home = function(me, cf) S.touchTrip(me, cf.Position, function() return S.presThreat(cf.Position) end) end })
+    end, { home = function(me, cf) S.touchTrip(me, cf.Position, function() return S.presentDanger(cf.Position) end) end })
 end
 
 local since, pause, askT, answer = nil, 0, -99, false
@@ -19510,9 +19510,9 @@ local function guarded(pos)
     return false
 end
 local function coal(now)
-    local bag = S.autoEnabled and S.roomChild("CoalSatchel")
+    local bag = S.autoEnabled and S.inRoom("CoalSatchel")
     local body = bag and _q.FindFirstChild(bag, "Body")
-    local near = body and guarded(body.Position) and not (S.coalOnBase and S.coalOnBase(body)) and not carriesCoal()
+    local near = body and guarded(body.Position) and not (S.coalInLift and S.coalInLift(body)) and not carriesCoal()
     if since then
         if near and now - since <= 8 then return true end
         since, pause = nil, now + 6
@@ -19523,7 +19523,7 @@ local function coal(now)
     since = now
     return true
 end
-function S.coalElevWanted()
+function S.coalNeedsLift()
     if tick() - askT >= 0.1 then
         askT = tick()
         local ok, v = pcall(coal, askT)
@@ -19538,11 +19538,11 @@ S.snowBusy = false
 do
     local skated = -99
     function S.iceFloor()
-        local info, site = _q.FindFirstChild(workspace, "Info"), S.roomChild(S.SNOW.siteName)
+        local info, site = _q.FindFirstChild(workspace, "Info"), S.inRoom(S.SNOW.siteName)
         return (info and _q.GetAttribute(info, "IcedOverFloor") == true) or (site and _q.FindFirstChild(site, S.SNOW.modelName) ~= nil) or false
     end
     function S.iceMiss() if S.iceFloor() then S.iceMisses = (S.iceMisses or 0) + 1 end end
-    function S.icedOver()
+    function S.floorIsFrozen()
         local ch, now = plr.Character, tick()
         if ch and _q.GetAttribute(ch, "IceSkatingMode") == true then skated = now end
         return now - skated < 0.5
@@ -19596,13 +19596,13 @@ do
         task.delay(0.1, function() pad:Destroy() end)
     end
     function K.low()
-        if S.icedOver() then K.lowOn = floorKey() end
+        if S.floorIsFrozen() then K.lowOn = floorKey() end
         return K.lowOn ~= nil and K.lowOn == floorKey()
     end
     K.UNDER, K.REST = 0.6, 8
     function K.lowest()
         local cf, half = K.box()
-        return cf and S.icedOver() and cf.Position.Y - half.Y + K.UNDER or -math.huge
+        return cf and S.floorIsFrozen() and cf.Position.Y - half.Y + K.UNDER or -math.huge
     end
     function K.putBack(since) return (K.backT or -99) > (since or tick() - K.REST) end
     function K.above(pos)
@@ -19661,62 +19661,62 @@ do
 end
 
 local function infoOf(name) local i = _q.FindFirstChild(workspace, "Info"); return i and _q.FindFirstChild(i, name) end
-function S.breakRoomPanic()
+function S.panicInBreakRoom()
     local i = _q.FindFirstChild(workspace, "Info")
-    return i ~= nil and _q.GetAttribute(i, "InBreakRoom") == true and IsPanicActive() and not S.floorIdle()
+    return i ~= nil and _q.GetAttribute(i, "InBreakRoom") == true and panicRunning() and not S.floorIsQuiet()
 end
-function S.panicTpMethod(root, cf)
-    if root and root.Parent and cf and not (S.icedOver() or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy) then S.safeErrand("break room", S.machineFallTp, root, cf, true) end
+function S.panicWarpWay(root, cf)
+    if root and root.Parent and cf and not (S.floorIsFrozen() or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy) then S.tripIsSafe("break room", S.dropOntoMachine, root, cf, true) end
     return true
 end
-function S.panicElevGo(root, cf) return (S.breakRoomPanic() and S.panicTpMethod or S.elevGo)(root, cf) end
+function S.panicRideToLift(root, cf) return (S.panicInBreakRoom() and S.panicWarpWay or S.rideToLift)(root, cf) end
 S.PANIC_LATE_AT, S.PANIC_LAST_AT = 10, 4
-function S.panicLate()
-    local t = S.IsPanicActive() and infoOf("PanicTimer")
+function S.panicAlmostOver()
+    local t = S.panicRunning() and infoOf("PanicTimer")
     return t ~= nil and t ~= false and _q.IsA(t, "NumberValue") and t.Value <= S.PANIC_LATE_AT
 end
 do
     local going, since, jumped = false, nil, -99
     S.Core.every("last seconds of panic", 0.2, function()
-        if not S.panicLate() then since = nil; return end
+        if not S.panicAlmostOver() then since = nil; return end
         if not (S.autoPanicTp or S.autoEnabled or S.autoEncounter or S.pickupEnabled or S.autoPickupStarPillows) then return end
         local ch = plr.Character
         local root, hum = ch and _q.FindFirstChild(ch, "HumanoidRootPart"), ch and _q.FindFirstChildOfClass(ch, "Humanoid")
-        local home = S.panicDest() or S.realElevBase()
+        local home = S.panicGoal() or S.trueLiftFloor()
         if not (home and root and hum and hum.Health > 0) or S.overPart(home, root.Position, -2.01, home.Size.Y / 2 + 12) then return end
         local now, left = tick(), infoOf("PanicTimer").Value
-        local last = left <= S.PANIC_LAST_AT and not S.breakRoomPanic()
+        local last = left <= S.PANIC_LAST_AT and not S.panicInBreakRoom()
         since = (going or S.elevGoBusy or S.elevEscapeBusy or S.machineFalling) and (since or now) or nil
         if since and not (last and (now - since >= 2 or left <= 2)) then return end
         if last and now - jumped < 0.5 then return end
-        local cf = S.elevFrontCF(home, home.Position + Vector3.new(0, 4, 0))
-        S.elevClaimPlayer()
-        S.stopDecodeNow()
+        local cf = S.pointBeforeLift(home, home.Position + Vector3.new(0, 4, 0))
+        S.liftTakesPlayer()
+        S.quitMachineNow()
         if last then
             jumped, S.genTpAt = now, now
-            R.TpTo(root, cf)
+            R.warpTo(root, cf)
             return
         end
         going = true
-        regSpawn(function()
-            S.safeErrand("panic elevator", S.panicElevGo, root, cf)
+        noteTask(function()
+            S.tripIsSafe("panic elevator", S.panicRideToLift, root, cf)
             going = false
         end)
     end)
 end
 S.ICED_HOP_WAIT, S.icedHopBusy = 0.2, false
-function S.icedHop(root)
-    if S.icedHopBusy or not (root and root.Parent) or not S.icedOver() then return false end
-    local pad = S.emergencyBasePart()
-    if not pad or S.onPanicHidePart(root, pad) then return false end
+function S.hopOverIce(root)
+    if S.icedHopBusy or not (root and root.Parent) or not S.floorIsFrozen() then return false end
+    local pad = S.backupFloorPart()
+    if not pad or S.standsOnPanicSpot(root, pad) then return false end
     S.icedHopBusy = true
     local ok = pcall(function()
         S.tpHoldId = (S.tpHoldId or 0) + 1
         S.skate.ready(root)
-        local here, to = root.CFrame, S.panicHideCF(S.emergencyBasePart() or pad).Position
+        local here, to = root.CFrame, S.panicSpotPoint(S.backupFloorPart() or pad).Position
         root.AssemblyLinearVelocity = Vector3.zero
         root.CFrame = here - here.Position + to
-        S.tpSettle(root)
+        S.warpCalm(root)
         task.wait(math.max(S.ICED_HOP_WAIT, plr:GetNetworkPing() * 2 + 0.1))
     end)
     S.icedHopBusy = false
@@ -19733,8 +19733,8 @@ local function me()
     return nil
 end
 local function carried() local v = plr.Character and _q.GetAttribute(plr.Character, "SnowHarvestLoad"); return type(v) == "number" and v or 0 end
-function S.snowSite()
-    local site = S.roomChild(S.SNOW.siteName)
+function S.snowmanPlace()
+    local site = S.inRoom(S.SNOW.siteName)
     local man = site and _q.FindFirstChild(site, S.SNOW.modelName)
     local heap, built = man and _q.IsA(man, "Model") and man.PrimaryPart, man and _q.GetAttribute(man, S.SNOW.builtAttr)
     if heap and type(built) == "number" and built < 0.999 then return man, heap end
@@ -19753,7 +19753,7 @@ local function gap(pos, list)
     for _, p in ipairs(list) do d = math.min(d, flat(p, pos).Magnitude) end
     return d
 end
-local function bad(pos) return gap(pos, hunters()) < FAR or S.presThreat(pos) end
+local function bad(pos) return gap(pos, hunters()) < FAR or S.presentDanger(pos) end
 local function heaps(from)
     local out, field = {}, _q.FindFirstChild(workspace, "SnowField")
     for _, p in ipairs(field and _q.GetChildren(field) or {}) do
@@ -19769,7 +19769,7 @@ local function stand(pos)
     rp.FilterDescendantsInstances = { ch, _q.FindFirstChild(workspace, "SnowField") }
     local hit = _q.Raycast(workspace, pos + Vector3.new(0, 6, 0), Vector3.new(0, -14, 0), rp)
     root.AssemblyLinearVelocity = Vector3.zero
-    R.TpTo(root, CFrame.new(pos.X, (hit and hit.Position.Y or pos.Y) + hum.HipHeight + root.Size.Y / 2, pos.Z) * root.CFrame.Rotation)
+    R.warpTo(root, CFrame.new(pos.X, (hit and hit.Position.Y or pos.Y) + hum.HipHeight + root.Size.Y / 2, pos.Z) * root.CFrame.Rotation)
 end
 local function waitFor(fn) local till = tick() + 0.25; while not fn() and tick() < till do task.wait() end end
 local function gather(heap, stop)
@@ -19814,20 +19814,20 @@ local function flee(heap)
 end
 local function on() return S.autoEnabled and S.autoBuildSnowman end
 local function free() return not (S.skate.putBack() or S.dessaBusy or S.presentBusy or S.tokenBusy or (S.ichUntil or 0) > tick()) and S.toonFree() end
-function S.snowRun(extra)
+function S.buildSnowman(extra)
     if not on() or S.snowBusy or tick() < nextRun then return false end
-    local _, heap = S.snowSite()
+    local _, heap = S.snowmanPlace()
     local root = me()
     if not (heap and root) or not free() then return false end
     if heap.Position.Y + 3 < S.skate.lowest() then return false end
     if bad(root.Position) then
         if extra then return false end
         S.snowBusy = true
-        S.safeErrand("snowman", flee, heap)
+        S.tripIsSafe("snowman", flee, heap)
         S.snowBusy, nextRun = false, tick() + 1
         return true
     end
-    if not S.errandMayStop() then return false end
+    if not S.tripMayEnd() then return false end
     local look, over = 0, false
     local function stop()
         if over or tick() - look < 0.2 then return over end
@@ -19838,8 +19838,8 @@ function S.snowRun(extra)
     end
     S.snowBusy = true
     local done = false
-    S.safeErrand("snowman", function()
-        S.stopDecodeNow()
+    S.tripIsSafe("snowman", function()
+        S.quitMachineNow()
         done = gather(heap, stop) and carried() > 0 and bring(heap, stop)
         local r = me()
         if r and not extra and on() and bad(r.Position) then flee(heap) end
@@ -19847,7 +19847,7 @@ function S.snowRun(extra)
     S.snowBusy, nextRun = false, tick() + (done and 0.2 or 2)
     return true
 end
-S.Core.every("snowman", 0.1, function() S.snowRun() end, function() return S.autoBuildSnowman == true end)
+S.Core.every("snowman", 0.1, function() S.buildSnowman() end, function() return S.autoBuildSnowman == true end)
 end
 snowman()
 local Paint = {}
@@ -19875,7 +19875,7 @@ do
     function Paint.tendril(o) if R.espe.tendrils and o.Name == "SproutTendril" and not R.isR then put("tendrils", o, VIOLET, 0.4, 0) end end
     function Paint.player(o) put("players", o, rgb(0, 200, 255), 0.5, 0) end
     local function machine(g, h)
-        local ok, _, _, done = pcall(GetCachedGenStats, g)
+        local ok, _, _, done = pcall(rememberedMachineStats, g)
         done = ok and done == true
         dress(h, done and GREEN or GRAY, 0.6, 0.2)
         set(h, "Enabled", shine("generators") and not (done and S.espHideDone and S.espHideDone.generators) and not S.possessedOn(g))
@@ -19914,21 +19914,21 @@ do
         return S.shActive or S.distractBusy or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy
     end
     local function safePlace()
-        if S.IsPanicActive and S.IsPanicActive() then
-            local home = S.panicDest()
+        if S.panicRunning and S.panicRunning() then
+            local home = S.panicGoal()
             if home and home.Parent then return home end
         end
-        local base = S.realElevBase()
-        if base and base.Parent and not IsCachedMonsterNearPosition(base.Position, NEAR, false, true) then return base end
-        local ok, other = pcall(FindFakeElevatorBasePart)
+        local base = S.trueLiftFloor()
+        if base and base.Parent and not twistedAtSpot(base.Position, NEAR, false, true) then return base end
+        local ok, other = pcall(falseLiftFloor)
         return ok and other and other.Parent and other or base
     end
     local function land()
         local root, base = me(), safePlace()
-        local cf = base and BuildOrientedCFrame(base.Position + Vector3.new(0, C.teleportHeight, 0), base.CFrame) or stood and CFrame.new(stood + Vector3.new(0, 5, 0))
+        local cf = base and turnedPoint(base.Position + Vector3.new(0, C.teleportHeight, 0), base.CFrame) or stood and CFrame.new(stood + Vector3.new(0, 5, 0))
         if not (root and cf) then return end
         root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.new(0, 0, 0), Vector3.new(0, 0, 0)
-        S.icedRelay(root, cf.Position)
+        S.crossIceInSteps(root, cf.Position)
         root.CFrame = cf
     end
     local function caught()
@@ -19968,14 +19968,14 @@ do
     end
     local function rescue(root)
         busy, S.avBusy = true, true
-        S.safeErrand("anti void", function()
-            if not S.icedOver() then
+        S.tripIsSafe("anti void", function()
+            if not S.floorIsFrozen() then
                 if fall(root) then return end
                 S.genTpAt, S.deepSaves = tick(), (S.deepSaves or 0) + 1
                 S.iceMiss()
             end
             hold(root)
-            if S.shActive then pcall(S.safeHideExit, true) end
+            if S.shActive then pcall(S.comeOutOfHiding, true) end
             task.wait()
             land()
             task.wait(0.15)
@@ -19983,7 +19983,7 @@ do
         pcall(letGo)
         busy, S.avBusy, last, planT = false, false, tick(), nil
     end
-    regC(rs.Heartbeat, function()
+    noteLink(rs.Heartbeat, function()
         if busy then return end
         local root, hum = me()
         if R.isR or not root or not hum or hum.Health <= 0 then return end
@@ -19995,9 +19995,9 @@ do
         end
         if y > LOW then return end
         if y <= DEEP and planT and now - planT < 8 then
-            if now - last > 0.4 then regSpawn(rescue, root) end
-        elseif S.antiVoid and not S.shActive and not S.distractBusy and not (plan and not S.icedOver()) and now - last > (y <= DEEP and 0.4 or 1.5) then
-            regSpawn(rescue, root)
+            if now - last > 0.4 then noteTask(rescue, root) end
+        elseif S.antiVoid and not S.shActive and not S.distractBusy and not (plan and not S.floorIsFrozen()) and now - last > (y <= DEEP and 0.4 or 1.5) then
+            noteTask(rescue, root)
         end
     end)
 end
@@ -20051,7 +20051,7 @@ local function moments()
         if want.always then return true end
         if want.oncePerFloor and floor and onceT == floor then return false end
         if want.floorStart and floor and startedT ~= floor and now - floor < S.FLOOR_START_WINDOW then return true end
-        if want.hit and now < hitTill or want.seen and GetDangerState() then return true end
+        if want.hit and now < hitTill or want.seen and dangerLevel() then return true end
         if want.stamina and (Prev.cuStamina or math.huge) <= C.itemUseStaminaThreshold then return true end
         local g = (want.extracting or want.treadmillExtracting) and R.gag()
         if g and g.Parent and (want.extracting or onTreadmill(g)) then return true end
@@ -20065,7 +20065,7 @@ local function rule(name, o)
     local last = -99
     S.Core.every("ability: " .. name, 0.2, function()
         if tick() - last < (o.gap or 1) or not (o.anytime or S.floorRuns()) then return end
-        local playing, own, hidden = _G.EffToon()
+        local playing, own, hidden = _G.countingToon()
         if hidden or not o.is(playing, own) or not (ready(1) or (o.second and ready(2))) then return end
         local root, hum, ch = me()
         if not root or (o.idle and R.gag()) then return end
@@ -20213,7 +20213,7 @@ do
         S.antiVeePopup = on == true
         if conn then conn:Disconnect(); conn = nil end
         if not on or S.closed then return end
-        conn = regC(R.pg.DescendantAdded, gone)
+        conn = noteLink(R.pg.DescendantAdded, gone)
         for _, d in ipairs(_q.GetDescendants(R.pg)) do gone(d) end
     end
     if ui.antiVeeTog then ui.antiVeeTog.OnChanged(S.noVeePopups) end
@@ -20251,25 +20251,25 @@ local function twistedNear(pos, r)
     end
     return false
 end
-local function ring(pos) return S.attackPartNear(pos, S.ATTACK_AVOID_R) == true end
-local function hunted() return IsPanicActive() or S.encounterActive == true or gcc() > 0 end
-local function hot(pos) return twistedNear(pos, 20) or #S.getThreatPartsNear(pos, 20) > 0 or ring(pos) end
+local function ring(pos) return S.attackPartAt(pos, S.ATTACK_AVOID_R) == true end
+local function hunted() return panicRunning() or S.encounterActive == true or gcc() > 0 end
+local function hot(pos) return twistedNear(pos, 20) or #S.dangerPartsAround(pos, 20) > 0 or ring(pos) end
 local function unhide()
     S.pillowPrioUntil = tick() + 1.5
     if not (S.shActive or S.shTweening) then return false end
-    pcall(S.safeHideExit, true)
+    pcall(S.comeOutOfHiding, true)
     if S.shTweening then S.shTweenGen, S.shTweening = (S.shTweenGen or 0) + 1, false end
     local till = tick() + 1
     while S.shActive and tick() < till do task.wait(0.03) end
     return true
 end
 local function go(root, cf, stop, first)
-    if S.icedOver() then R.TpTo(root, cf); return true end
+    if S.floorIsFrozen() then R.warpTo(root, cf); return true end
     local t0, nextT, hit = tick(), 0, false
-    local there = S.machineFallTp(root, cf, false, function()
+    local there = S.dropOntoMachine(root, cf, false, function()
         if hit or tick() < nextT then return hit end
         nextT = tick() + 0.05
-        hit = S.panicLate() or tick() - t0 > 4 or (stop ~= nil and stop() == true)
+        hit = S.panicAlmostOver() or tick() - t0 > 4 or (stop ~= nil and stop() == true)
         return hit
     end)
     while S.machineFalling and tick() - t0 < 7 do
@@ -20279,15 +20279,15 @@ local function go(root, cf, stop, first)
     return there and not hit
 end
 local leftAt = 0
-local function goHome()
+local function returnToLift()
     local root = mine()
-    if not (root and home) or S.panicLate() or (root.Position - home.Position).Magnitude < 6 then return true end
+    if not (root and home) or S.panicAlmostOver() or (root.Position - home.Position).Magnitude < 6 then return true end
     if ring(home.Position) then return false end
     if tick() - leftAt < 4 or not S.autoEnabled then
-        if not hot(home.Position) then S.icedRelay(root, home.Position); root.CFrame, root.AssemblyLinearVelocity = home, Vector3.zero end
+        if not hot(home.Position) then S.crossIceInSteps(root, home.Position); root.CFrame, root.AssemblyLinearVelocity = home, Vector3.zero end
         return true
     end
-    WaitForSafeHideRelease()
+    waitUntilUnhidden()
     return go(root, home)
 end
 local function letGo()
@@ -20300,11 +20300,11 @@ local function letGo()
 end
 
 local function first() return S.autoPrioritizeStarPillows == true and S.autoEnabled == true end
-local function off() return not S.autoPickupStarPillows or S.floorStopActive or S.panicLate() end
+local function off() return not S.autoPickupStarPillows or S.floorStopActive or S.panicAlmostOver() end
 local function busy() return S.collectBusy or S.pickingUp or S.gigiBusy or S.totBusy or S.pumpkinBusy end
 local function find(from, prio)
     local list, bombs = {}, false
-    local calm = not prio and not busy() and not R.gag() and not (S.seenNow and S.seenNow())
+    local calm = not prio and not busy() and not R.gag() and not (S.isSeenNow and S.isSeenNow())
     local chased = prio and hunted()
     for _, o in ipairs(Tags:GetTagged("StarPillow")) do
         local kind = _q.GetAttribute(o, "StarPillowKind") or "Toon"
@@ -20317,7 +20317,7 @@ local function find(from, prio)
             if pos and landed(o) then
                 if prio then fine = not chased and not hot(pos)
                 elseif bomb then fine = not twistedNear(pos, 15)
-                else fine = calm and not IsCachedMonsterNearPosition(pos, 30, false, true) end
+                else fine = calm and not twistedAtSpot(pos, 30, false, true) end
             end
             if fine then list[#list + 1] = { o = o, part = part, bomb = bomb, d = (pos - from).Magnitude + (bomb and 0 or 1e5) } end
         end
@@ -20344,7 +20344,7 @@ local function take(it, root, prio)
         return hit
     end
     if slow < 2 and not S.machineFalling and not stop() then
-        S.icedRelay(root, pos)
+        S.crossIceInSteps(root, pos)
         local till = tick() + 0.7
         while not stop() and tick() < till and root.Parent do
             claim(prio)
@@ -20353,7 +20353,7 @@ local function take(it, root, prio)
         end
         if taken(it.o) then slow = 0; return true end
         if hit then return nil end
-        if not S.autoEnabled or S.icedOver() then return false end
+        if not S.autoEnabled or S.floorIsFrozen() then return false end
     end
     if not stop() then go(root, CFrame.new(pos + Vector3.new(0, 1, 0)), stop, prio) end
     local till = tick() + 0.5
@@ -20373,7 +20373,7 @@ local function round()
     local list, bombs = find(root.Position, prio)
     if #list == 0 then
         if home and bombs then return end
-        if home and not goHome() and homeTries < 2 then homeTries += 1; return end
+        if home and not returnToLift() and homeTries < 2 then homeTries += 1; return end
         home, homeTries = nil, 0
         release()
         return
@@ -20388,43 +20388,43 @@ local function round()
         if not got and (got == nil or not R.gag()) then fail(it.o) end
         if got == nil then
             release()
-            if goHome() then home = nil end
+            if returnToLift() then home = nil end
             return
         end
     end
     if not select(2, find((mine() or root).Position, prio)) then
-        if goHome() then home, homeTries = nil, 0 end
+        if returnToLift() then home, homeTries = nil, 0 end
         release()
     end
 end
 
-local function tapesFirst() return S.eventPrioOn() and S.autoPickupTapeSupply == true and not S.floorStopActive end
+local function tapesFirst() return S.eventFirstEnabled() and S.autoPickupTapeSupply == true and not S.floorStopActive end
 local function tapesMayGo()
-    return not (busy() or S.frontBusy or S.dessaBusy or S.presentBusy or S.tokenBusy or S.snowBusy or S.elevHolds()) and (S.dessaClaimT or 0) <= tick() and S.pillowPrioUntil <= tick()
+    return not (busy() or S.frontBusy or S.dessaBusy or S.presentBusy or S.tokenBusy or S.snowBusy or S.waitsInLift()) and (S.dessaClaimT or 0) <= tick() and S.pillowPrioUntil <= tick()
 end
 local function tapes()
     local root = mine()
-    local it = root and S.tokenNextItem(root.Position)
+    local it = root and S.nextToken(root.Position)
     if not it or hunted() or hot(root.Position) or hot(it.pos) then return end
     S.tokenBusy = true
-    S.safeErrand("tapes first", function()
+    S.tripIsSafe("tapes first", function()
         local back = not unhide() and root.CFrame or nil
-        S.stopDecodeNow()
+        S.quitMachineNow()
         for _ = 1, 12 do
             root = mine()
             if not (root and it) or not tapesFirst() then break end
             local function bad() claim(true); return not it.o.Parent or not tapesFirst() or hunted() or hot(it.pos) end
             local there = S.touchTrip(root, it.pos + Vector3.new(0, 1, 0), bad)
-            if there then S.tokenCheckTaken(it, root, bad) end
+            if there then S.tokenWasTaken(it, root, bad) end
             if it.o.Parent then
                 if hunted() or hot(it.pos) then break end
-                if not there then S.tokenMiss(it.o) end
+                if not there then S.tokenFailed(it.o) end
             end
             root = mine()
-            it = root and S.tokenNextItem(root.Position)
+            it = root and S.nextToken(root.Position)
         end
         root = mine()
-        if root and back and not S.panicLate() and not ring(back.Position) then S.touchTrip(root, back.Position, function() return hunted() or hot(back.Position) end) end
+        if root and back and not S.panicAlmostOver() and not ring(back.Position) then S.touchTrip(root, back.Position, function() return hunted() or hot(back.Position) end) end
     end)
     S.tokenBusy = false
     release()
@@ -20436,8 +20436,8 @@ end, function() return not R.isR and (S.autoPickupStarPillows or home ~= nil or 
 end
 pillows()
 local function noTrips() S.ptpPend, S.ptpGen, S.ptpDone = false, nil, false end
-regC(plr.CharacterAdded, function()
-    ClearPositionedGen()
+noteLink(plr.CharacterAdded, function()
+    forgetPlacedMachine()
     noTrips()
     S.forgetGen()
     S.noGenTPd, S.drainOn, S.decodedG, S.activeGen, S.farmPromptFiredForGen = false, false, nil, nil, nil
@@ -20446,41 +20446,41 @@ regC(plr.CharacterAdded, function()
     Cache.espDirty = true
 end)
 if ui.pickupTog then ui.pickupTog.OnChanged(function(v) S.pickupEnabled = v end) end
-local function IsDualGen(name) return string.find(name, "^DualGen_%d+_%d+$") ~= nil end
-local function IsQuadGen(name) return string.find(name, "^QuadGen_%d+_%d+_%d+_%d+$") ~= nil end
-local function IsDualGenFullyOccupied(gen)
+local function isDoubleMachine(name) return string.find(name, "^DualGen_%d+_%d+$") ~= nil end
+local function isFourSided(name) return string.find(name, "^QuadGen_%d+_%d+_%d+_%d+$") ~= nil end
+local function bothSidesTaken(gen)
     if not _q.FindFirstChild(gen, "Stats") then return false end
-    for i = 1, S.genSlotCount(gen) do
+    for i = 1, S.machineSideCount(gen) do
         local who = worker(gen, i)
-        if who == nil or S.isMe(who) then return false end
+        if who == nil or S.isLocalPerson(who) then return false end
     end
     return true
 end
-local IsQuadGenFullyOccupied = IsDualGenFullyOccupied
-local function IsGenOccupiedByOtherPlayer(gen)
+local IsQuadGenFullyOccupied = bothSidesTaken
+local function machineTakenByOther(gen)
     local who = gen and gen.Parent and worker(gen, 1)
-    return who ~= nil and not S.isMe(who) and R.gag() ~= gen
+    return who ~= nil and not S.isLocalPerson(who) and R.gag() ~= gen
 end
-local function GetDualGenSlotForPlayer(gen)
-    local i = S.genSlotIndex(gen)
+local function doubleSideOf(gen)
+    local i = S.machineSideNumber(gen)
     if i == nil and _q.FindFirstChild(gen, "Stats") then return nil end
     return (i or 1) == 1 and "primary" or "mirror"
 end
-local function FindBaseMachinePipe(gen)
+local function homeMachinePipe(gen)
     if not (gen and gen.Parent) then return nil end
     local c = card(gen)
     if not (c.pipe and _q.IsDescendantOf(c.pipe, gen)) then
         local machine = _q.FindFirstChild(gen, "BaseMachine")
-        c.pipe = machine and R.FGPP2(machine) or R.FGPP2(gen)
+        c.pipe = machine and R.pressMachineHandles(machine) or R.pressMachineHandles(gen)
     end
     return c.pipe
 end
 local function standAt(gen, mirror)
-    local pipe = FindBaseMachinePipe(gen)
+    local pipe = homeMachinePipe(gen)
     local up = Vector3.new(0, 1.5, 0)
-    if S.genSlotCount(gen) >= 3 then
-        local at = S.promptPos(S.genSlotPrompt(gen, GetCachedProximityPrompts(gen), S.genSlotIndex(gen)))
-        if at then return BuildOrientedCFrame(at + up, pipe and pipe.CFrame) end
+    if S.machineSideCount(gen) >= 3 then
+        local at = S.promptPlace(S.machineSidePrompt(gen, rememberedPrompts(gen), S.machineSideNumber(gen)))
+        if at then return turnedPoint(at + up, pipe and pipe.CFrame) end
     end
     local part = pipe
     for _, look in ipairs(mirror and { "TreadmillTeleportPositions_Mirror", "TeleportPositions_Mirror", "TreadmillTeleportPosition", "TeleportPosition" } or { "TreadmillTeleportPosition", "TeleportPosition" }) do
@@ -20488,46 +20488,46 @@ local function standAt(gen, mirror)
         part = _q.FindFirstChild(gen, look, true)
         if part and not _q.IsA(part, "BasePart") then part = _q.FindFirstChildWhichIsA(part, "BasePart", true) end
     end
-    if part then return BuildOrientedCFrame(part.Position + up, part.CFrame) end
+    if part then return turnedPoint(part.Position + up, part.CFrame) end
     part = gen.PrimaryPart or _q.FindFirstChildWhichIsA(gen, "BasePart", true)
-    return part and BuildOrientedCFrame((part.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position, part.CFrame) or nil
+    return part and turnedPoint((part.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position, part.CFrame) or nil
 end
-function S.genDone(gen)
+function S.machineIsDone(gen)
     if not (gen and gen.Parent) then return true end
-    local _, _, done = GetCachedGenStats(gen)
+    local _, _, done = rememberedMachineStats(gen)
     return done
 end
 local function placeOfGen(g) return Cache.genPivotCache[g] or _q.GetPivot(g).Position end
-function S.tpDetBlocked(pos)
-    if not (S.saferHide and S.safeHide) or S.icedOver() then return false end
+function S.warpIntoDetector(pos)
+    if not (S.saferHide and S.safeHide) or S.floorIsFrozen() then return false end
     if S.Plan and S.Plan.short and S.Plan.short.Parent and (placeOfGen(S.Plan.short) - pos).Magnitude < 14 then return not S.Plan.shortOk(S.Plan.short) end
     local fine, clear = pcall(S.shDetClear, pos, 0, true)
     return fine and clear == false
 end
-local function hidden() return S.shBusy ~= nil and S.shBusy() and true or false end
-local function leaving() return S.escapeNow() or S.elevGoBusy or S.elevEscapeBusy end
+local function hidden() return S.hideIsBusy ~= nil and S.hideIsBusy() and true or false end
+local function leaving() return S.getAwayNow() or S.elevGoBusy or S.elevEscapeBusy end
 local function jump(root, cf, gen, by_hand)
     if not (root and root.Parent and cf) then return end
     local goal = cf.Position
-    local function off() return not by_hand and gen ~= nil and S.genDone(gen) end
-    if off() or not by_hand and (hidden() or S.frontBusy or S.elevMoving and S.elevMoving()) then return end
-    if (root.Position - goal).Magnitude <= 3 or gen and not by_hand and S.atkNearPoint(goal) then return end
-    WaitForSafeHideRelease()
-    if S.icedRelay(root, goal) and (not root.Parent or hidden() and not by_hand) then return end
+    local function off() return not by_hand and gen ~= nil and S.machineIsDone(gen) end
+    if off() or not by_hand and (hidden() or S.frontBusy or S.liftIsMoving and S.liftIsMoving()) then return end
+    if (root.Position - goal).Magnitude <= 3 or gen and not by_hand and S.attackAtSpot(goal) then return end
+    waitUntilUnhidden()
+    if S.crossIceInSteps(root, goal) and (not root.Parent or hidden() and not by_hand) then return end
     local from = root.Position
     local far = (from - goal).Magnitude > 12
     if gen then
         if S.machineFalling then return end
         S.genTpAt = tick()
-        if far and S.saferHide and S.safeHide and not S.floorIdle() and not S.icedOver() then
+        if far and S.saferHide and S.safeHide and not S.floorIsQuiet() and not S.floorIsFrozen() then
             local asked, seen = 0, false
             local function stop()
                 if by_hand then return false end
-                if S.genDone(gen) then return true end
-                if tick() >= asked then asked, seen = tick() + 0.1, S.tpDetBlocked(goal) end
+                if S.machineIsDone(gen) then return true end
+                if tick() >= asked then asked, seen = tick() + 0.1, S.warpIntoDetector(goal) end
                 return seen
             end
-            if stop() or not S.machineFallTp(root, cf, by_hand, stop) then
+            if stop() or not S.dropOntoMachine(root, cf, by_hand, stop) then
                 if stop() then Cache.lastPositionedFarm = nil end
                 return
             end
@@ -20535,15 +20535,15 @@ local function jump(root, cf, gen, by_hand)
     end
     if off() then return end
     root.CFrame = cf
-    if S.tpSettle then S.tpSettle(root) end
+    if S.warpCalm then S.warpCalm(root) end
     S.tpHoldId = (S.tpHoldId or 0) + 1
     if not far then return end
     local id, till, look, hot = S.tpHoldId, tick() + 0.8, 0, false
-    regSpawn(function()
+    noteTask(function()
         while S.tpHoldId == id and tick() < till and root.Parent do
             rs.Heartbeat:Wait()
             if S.tpHoldId ~= id or S.shActive or S.encounterActive or S.frontBusy or leaving() then return end
-            if os.clock() >= look then look, hot = os.clock() + 0.1, S.atkNearPoint(goal) end
+            if os.clock() >= look then look, hot = os.clock() + 0.1, S.attackAtSpot(goal) end
             if hot or off() then return end
             if (root.Position - from).Magnitude <= 6 then root.CFrame, root.AssemblyLinearVelocity = cf, Vector3.zero end
         end
@@ -20551,37 +20551,37 @@ local function jump(root, cf, gen, by_hand)
 end
 S.goTo = function(root, cf) jump(root, cf) end
 S.standAt = standAt
-local function TeleportToGenSimple(root, gen, mirror, by_hand)
+local function warpToMachine(root, gen, mirror, by_hand)
     if not (root and gen and gen.Parent) or not by_hand and (leaving() or hidden()) then return end
     jump(root, standAt(gen, mirror), gen, by_hand)
 end
-local function TeleportToGenPipe(root, gen)
-    if gen and gen.Parent and FindBaseMachinePipe(gen) then TeleportToGenSimple(root, gen) end
+local function warpToPipe(root, gen)
+    if gen and gen.Parent and homeMachinePipe(gen) then warpToMachine(root, gen) end
 end
-local function floorOver() return not (S.anyElevTpOn() and not S.safeHide) end
-local function TeleportToElevOrEmergencyBase(root)
+local function floorOver() return not (S.anyLiftWarpOn() and not S.safeHide) end
+local function warpHomeOrBackup(root)
     local v = R.gfv()
-    if not (root and root.Parent) or floorOver() or IsPanicActive() or not (v and _q.IsA(v, "BoolValue") and v.Value) or S.onFakeFloor(root) then return end
-    local base = FindFakeElevatorBasePart()
+    if not (root and root.Parent) or floorOver() or panicRunning() or not (v and _q.IsA(v, "BoolValue") and v.Value) or S.standsOnFalseFloor(root) then return end
+    local base = falseLiftFloor()
     local goal = base and base.Position + Vector3.new(0, 3, 0)
     if goal and (root.Position - goal).Magnitude > 6 then
-        WaitForSafeHideRelease()
-        S.elevGo(root, CFrame.new(goal))
+        waitUntilUnhidden()
+        S.rideToLift(root, CFrame.new(goal))
     end
 end
-local function GetSafeBaseCFrame(base)
+local function safeHomePoint(base)
     if not (base and base.Parent) then return nil end
     local r, near = C.tendrilDodgeRange or 25, {}
     for _, t in ipairs(Cache.tendrilPositions) do
         local p = base.CFrame:PointToObjectSpace(t.pos)
         if math.abs(p.X) <= base.Size.X / 2 + r and math.abs(p.Z) <= base.Size.Z / 2 + r then near[#near + 1] = t.pos end
     end
-    local best = #near > 0 and R.fsbs(base, near) or nil
+    local best = #near > 0 and R.seekHomeCorner(base, near) or nil
     local pos = best and best.Position or (base.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position
-    if IsPanicActive() then return S.elevFrontCF(base, pos) end
-    return best or BuildOrientedCFrame(pos, base.CFrame)
+    if panicRunning() then return S.pointBeforeLift(base, pos) end
+    return best or turnedPoint(pos, base.CFrame)
 end
-local function TeleportToBaseWithRetry(root, base, tries)
+local function warpHomeRetrying(root, base, tries)
     if not (root and base) or floorOver() then return false end
     while S.shActive do task.wait(0.05) end
     if not (root.Parent and base.Parent) then return false end
@@ -20589,28 +20589,28 @@ local function TeleportToBaseWithRetry(root, base, tries)
     local function get(cf, there)
         for _ = 1, tries or 3 do
             if there() then return true end
-            S.elevGo(root, cf)
+            S.rideToLift(root, cf)
             task.wait(0.15)
         end
         return there()
     end
     local function onto(b) return get(CFrame.new(b.Position + Vector3.new(0, 3, 0)), function() return on(b) end) end
-    if IsPanicActive() then
-        local labs, shop = S.isLabsRun(), S.dandyOnFloor()
+    if panicRunning() then
+        local labs, shop = S.runIsInLabs(), S.dandyOnFloor()
         local real = R.fpb()
-        local dest = shop and not labs and S.panicDest()
+        local dest = shop and not labs and S.panicGoal()
         if dest then return onto(dest) end
-        if real and real.Parent and on(real) or S.onFakeFloor(root) then return true end
-        local lab = S.labsPanicBase()
+        if real and real.Parent and on(real) or S.standsOnFalseFloor(root) then return true end
+        local lab = S.labPanicSpot()
         if lab and onto(lab) then return true end
-        local fake = not labs and not shop and FindFakeElevatorBasePart()
+        local fake = not labs and not shop and falseLiftFloor()
         if fake and fake.Parent and not string.find(fake.Name, "FakeElevEmergencyBase", 1, true) and onto(fake) then return true end
-        local pad = S.panicHidePart()
-        if pad then return get(S.panicHideCF(pad), function() return S.onPanicHidePart(root, pad) end) end
+        local pad = S.panicSpotPart()
+        if pad then return get(S.panicSpotPoint(pad), function() return S.standsOnPanicSpot(root, pad) end) end
     end
-    local function home() return R.ibb(base, root.Position) or S.onFakeFloor(root) end
+    local function home() return R.ibb(base, root.Position) or S.standsOnFalseFloor(root) end
     if home() then return true end
-    local cf = GetSafeBaseCFrame(base)
+    local cf = safeHomePoint(base)
     return cf ~= nil and get(cf, home)
 end
 do
@@ -20635,7 +20635,7 @@ local function say(name, ...)
     local ok, a, b = pcall(fn, ...)
     return ok and a, b
 end
-local function panic() local ok, p = pcall(IsPanicActive); return ok and p == true end
+local function panic() local ok, p = pcall(panicRunning); return ok and p == true end
 
 S.shMonTrk = setmetatable({}, { __mode = "k" })
 local TRAIL, HOP, STEP = 0.3, 40, 0.06
@@ -20668,7 +20668,7 @@ local function track(who, at)
     m.vx, m.vz = vx, vz
     return m
 end
-function S.shMonPred(e, at)
+function S.hideForecast(e, at)
     local m = track(e.model or e, at)
     local v = math.sqrt(m.vx * m.vx + m.vz * m.vz)
     if v < 2 then return at end
@@ -20685,17 +20685,17 @@ local function foes()
     for _, e in ipairs(src or {}) do
         if e.farmEligible then
             local at = e.livePart and e.livePart.Parent and e.livePart.Position or e.pos
-            if at then foeList[#foeList + 1] = { at = at, soon = S.shMonPred(e, at), model = e.model } end
+            if at then foeList[#foeList + 1] = { at = at, soon = S.hideForecast(e, at), model = e.model } end
         end
     end
     return foeList
 end
-function S.shNearestTwistedDist(pos)
+function S.hideNearestTwisted(pos)
     local best
     for _, f in ipairs(foes()) do best = math.min(best or math.huge, flat(f.at, pos)) end
     return best
 end
-function S.shTwistedHazards(pos, far)
+function S.hideDangers(pos, far)
     local out = {}
     for _, f in ipairs(pos and foes() or {}) do if flat(f.soon, pos) <= (far or 80) then out[#out + 1] = f.soon end end
     return out
@@ -20707,10 +20707,10 @@ local function tendrilsOff(x, z, onlySprout)
     end
     return true
 end
-function S.shTenOk(x, z) return tendrilsOff(x, z) end
-function S.shSproutOk(x, z) return tendrilsOff(x, z, true) end
-function S.shPumpkinOk(x, z)
-    for _, p in ipairs(S.rollingPumpkins()) do
+function S.hideTendrilFine(x, z) return tendrilsOff(x, z) end
+function S.hideSproutFine(x, z) return tendrilsOff(x, z, true) end
+function S.hidePumpkinFine(x, z)
+    for _, p in ipairs(S.pumpkinsRolling()) do
         local dx, dz, v = x - p.pos.X, z - p.pos.Z, p.vel.Magnitude
         local d = math.sqrt(dx * dx + dz * dz)
         if d < (S.pumpkinRadius or 45) + 10 then return false end
@@ -20724,7 +20724,7 @@ local function fromLine(a, b, p)
     local t = l > 0.01 and math.clamp(((p.X - a.X) * sx + (p.Z - a.Z) * sz) / l, 0, 1) or 0
     return math.sqrt((a.X + sx * t - p.X) ^ 2 + (a.Z + sz * t - p.Z) ^ 2)
 end
-function S.shRouteBlocked(from, to)
+function S.hideWayBlocked(from, to)
     local len = flat(from, to)
     if len <= 1.5 then return false end
     for _, f in ipairs(foes()) do
@@ -20738,20 +20738,20 @@ function S.shRouteBlocked(from, to)
     return false
 end
 local function taken(pos)
-    if S.FP.burned(nil, pos) or not tendrilsOff(pos.X, pos.Z) or not S.shPumpkinOk(pos.X, pos.Z) then return true end
+    if S.FP.burned(nil, pos) or not tendrilsOff(pos.X, pos.Z) or not S.hidePumpkinFine(pos.X, pos.Z) then return true end
     for _, f in ipairs(foes()) do
         if math.min(flat(f.at, pos), flat(f.soon, pos)) < (f.model and S.shBigHit[f.model.Name] and 9 or 5) then return true end
     end
     return false
 end
 function S.shDetClear(pos, margin, exact)
-    if say("pumpkinThreat", pos) then return false, "RollingPumpkin", 0, S.pumpkinRadius or 45 end
+    if say("dangerFromPumpkin", pos) then return false, "RollingPumpkin", 0, S.pumpkinRadius or 45 end
     local _, _, root = me3()
     local ours = root ~= nil and (root.Position - pos).Magnitude < 6
     local function sees(m, at)
         local cfg = P.mons[m.Name]
         if not cfg or cfg.isGrab or m == S.wasteTarget or _G.RZ.ignored(m, cfg) then return nil end
-        if m.Name == "GourdyMonster" and not S.gourdyThreat(m) then return nil end
+        if m.Name == "GourdyMonster" and not S.dangerFromGourdy(m) then return nil end
         if m.Name == "GlistenMonster" and not (_q.GetAttribute(m, "GlistenActivated") == true and _q.GetAttribute(m, "GlistenInitialized") == true) then return nil end
         local r = (cfg.detRadius or C.detectorRadius or 40) + (margin or 0)
         if S.safeHide and S.autoEnabled and not exact and m.Name ~= "RodgerMonster" and m.Name ~= "RazzleDazzleMonster" then
@@ -20780,24 +20780,24 @@ function S.shDetClear(pos, margin, exact)
     end
     return true
 end
-local function shTwistedNear(pos, margin, exact)
+local function hideTwistedWithin(pos, margin, exact)
     if not pos then return false end
     local ok, clear = pcall(S.shDetClear, pos, margin, exact)
     return ok and clear == false
 end
-S.shTwistedNear = shTwistedNear
+S.hideTwistedWithin = hideTwistedWithin
 local function coming(p)
     for _, f in ipairs(foes()) do
         local t, d = S.shMonTrk[f.model or 0], flat(f.at, p)
         local v = t and math.sqrt(t.vx * t.vx + t.vz * t.vz) or 0
-        if d < 60 and (S.shChasingMe(f.model) or v > 8 and d / v < 2.5 and (t.vx * (p.X - f.at.X) + t.vz * (p.Z - f.at.Z)) / (v * math.max(d, 0.1)) > 0.85) then return true end
+        if d < 60 and (S.hideHunters(f.model) or v > 8 and d / v < 2.5 and (t.vx * (p.X - f.at.X) + t.vz * (p.Z - f.at.Z)) / (v * math.max(d, 0.1)) > 0.85) then return true end
     end
     return false
 end
 local function hunted(root)
-    return shTwistedNear(root.Position, 5) or say("seenNow") or say("shNearNow") or S.shActive and coming(root.Position) or false
+    return hideTwistedWithin(root.Position, 5) or say("isSeenNow") or say("hideTwistedClose") or S.shActive and coming(root.Position) or false
 end
-function S.shChasingMe(m)
+function S.hideHunters(m)
     if not (m and m.Parent) then return false end
     local v = _q.FindFirstChild(m, "ChaseValue", true)
     local whom
@@ -20815,7 +20815,7 @@ local function named(name, list)
     for _, w in ipairs(list) do if name:find(w, 1, true) then return true end end
     return false
 end
-function S.shBlockedName(p)
+function S.hideIgnoresName(p)
     local n = p.Name:lower()
     if not p.CanCollide or p.Material == Enum.Material.Glass or p.Material == Enum.Material.ForceField then return true end
     if n:find("noclip", 1, true) then return false end
@@ -20847,14 +20847,14 @@ local mapT, mapBusy, mapOf = nil, false, nil
 local function readMap()
     if mapBusy then return end
     mapBusy = true
-    regSpawn(function()
+    noteTask(function()
         pcall(function()
             local w, f, count = {}, {}, 0
             local function look(at)
                 for _, d in ipairs(_q.GetChildren(at)) do
                     count += 1
                     if count % 600 == 0 then task.wait() end
-                    if _q.IsA(d, "BasePart") and plainBlock(d) and not S.shBlockedName(d) then
+                    if _q.IsA(d, "BasePart") and plainBlock(d) and not S.hideIgnoresName(d) then
                         if wallLike(d) then w[#w + 1] = d end
                         if slab(d) then f[#f + 1] = d end
                     end
@@ -20917,7 +20917,7 @@ local function building(from, dir, without)
     return nil
 end
 local stood
-local function standY(x, z, y, root, hum, without)
+local function standingHeight(x, z, y, root, hum, without)
     local now = tick()
     if stood and stood.p == without and now - stood.t < 0.2 and math.abs(stood.x - x) + math.abs(stood.z - z) < 0.5 and stood.hip == hum.HipHeight then return stood.y end
     local hit = building(Vector3.new(x, y + 1.2, z), Vector3.new(0, -18, 0), without)
@@ -20966,7 +20966,7 @@ local function things()
         for _, rm in ipairs(cr and _q.GetChildren(cr) or {}) do
             for _, n in ipairs(NOT_IN) do list[#list + 1] = _q.FindFirstChild(rm, n) end
         end
-        for _, g in ipairs(R.gcrg()) do
+        for _, g in ipairs(R.currentHall()) do
             pts[#pts + 1] = _q.GetPivot(g.gen).Position
             if g.gen.Parent ~= g.gensFolder then list[#list + 1] = g.gen end
         end
@@ -20980,9 +20980,9 @@ local function inThing(pos, side, height)
     end
     return false
 end
-function S.shAllGens()
+function S.hideMachines()
     local out = {}
-    for _, g in ipairs(R.gcrg()) do out[#out + 1] = g.gen end
+    for _, g in ipairs(R.currentHall()) do out[#out + 1] = g.gen end
     return out
 end
 local function away(p)
@@ -20992,7 +20992,7 @@ local function away(p)
         if d.Magnitude > 0.5 and d.Magnitude < 140 then sum += d.Unit / (d.Magnitude + 8) end
     end
     for _, f in ipairs(foes()) do add(f.at) end
-    for _, k in ipairs(S.rollingPumpkins()) do add(k.pos) end
+    for _, k in ipairs(S.pumpkinsRolling()) do add(k.pos) end
     return sum.Magnitude > 1e-6 and sum.Unit or nil
 end
 local function touching(part)
@@ -21037,20 +21037,20 @@ local function places(part, body, p)
     end
     return out
 end
-function S.shPickCover(p, reach, relaxed, without, only)
+function S.hideChooseCover(p, reach, relaxed, without, only)
     local _, hum, root = me3()
     if not root then return nil end
     if not mapT or tick() - mapT > 20 then readMap() end
     if not only then
         local near = linked()
         if near then
-            local pos, part = S.shPickCover(p, reach, relaxed, without, near)
+            local pos, part = S.hideChooseCover(p, reach, relaxed, without, near)
             if pos then return pos, part end
         end
     end
-    reach = reach or (say("pumpkinThreat", p) and 80 or 30)
-    local FP, nearest, run = S.FP, S.shNearestOn(), away(p)
-    local racers, speed, list = FP.list(p, 140), S.kmSpeed(hum), foes()
+    reach = reach or (say("dangerFromPumpkin", p) and 80 or 30)
+    local FP, nearest, run = S.FP, S.hideNearestFirst(), away(p)
+    local racers, speed, list = FP.list(p, 140), S.allowedPace(hum), foes()
     local found = {}
     for _, part in ipairs(only or walls) do
         local c, s = part.Position, part.Size
@@ -21059,7 +21059,7 @@ function S.shPickCover(p, reach, relaxed, without, only)
             local body = bodyIn(part, root)
             for _, at in ipairs(places(part, body, p)) do
                 local d = flat(at, p)
-                if d < reach and tendrilsOff(at.X, at.Z) and S.shPumpkinOk(at.X, at.Z) then
+                if d < reach and tendrilsOff(at.X, at.Z) and S.hidePumpkinFine(at.X, at.Z) then
                     local ok, risk = true, FP.raceCost(p, at, racers, speed)
                     for _, f in ipairs(list) do
                         local there, way = flat(f.at, at), fromLine(p, at, f.at)
@@ -21085,7 +21085,7 @@ function S.shPickCover(p, reach, relaxed, without, only)
     for i = 1, math.min(#found, 40) do
         local f = found[i]
         if not inThing(f.at, math.max(f.body.X, f.body.Z) - 0.75, f.body.Y - 0.5) then
-            local y = standY(f.at.X, f.at.Z, p.Y, root, hum)
+            local y = standingHeight(f.at.X, f.at.Z, p.Y, root, hum)
             local up = y and f.part.CFrame:PointToObjectSpace(Vector3.new(f.at.X, y, f.at.Z))
             local _, _, _, k = axes(f.part)
             if not up or math.abs(up[k]) <= f.part.Size[k] / 2 - f.body[k] + 0.05 then return f.at, f.part end
@@ -21105,7 +21105,7 @@ local function pickFloor(p, reach)
             if part.Size.X / 2 > body.X and part.Size.Z / 2 > body.Z and part.Size.Y >= (body.Y - 0.25) * 2 + 0.7 then
                 local q = insidePoint(part, root, p)
                 local at, d = Vector3.new(q.X, p.Y, q.Z), flat(q, p)
-                if d < bestD and tendrilsOff(at.X, at.Z) and S.shPumpkinOk(at.X, at.Z) and not inThing(at, math.max(body.X, body.Z), body.Y) then
+                if d < bestD and tendrilsOff(at.X, at.Z) and S.hidePumpkinFine(at.X, at.Z) and not inThing(at, math.max(body.X, body.Z), body.Y) then
                     local ok = true
                     for _, f in ipairs(foes()) do
                         if flat(f.at, at) < 8 or (fromLine(p, at, f.at) < 6 and flat(f.at, p) > 6) then ok = false; break end
@@ -21117,11 +21117,11 @@ local function pickFloor(p, reach)
     end
     return best, bestP
 end
-function S.shPickSpot(p)
+function S.hideChooseSpot(p)
     if S.shActive and S.shGroundY and math.abs(p.Y - S.shGroundY) > 1 then p = Vector3.new(p.X, S.shGroundY, p.Z) end
     local function wall(reach)
         for _, relaxed in ipairs({ false, true }) do
-            local at, part = S.shPickCover(p, reach, relaxed)
+            local at, part = S.hideChooseCover(p, reach, relaxed)
             if at then return at, "cover", part, "wall" end
         end
         return nil
@@ -21136,7 +21136,7 @@ function S.shPickSpot(p)
         return nil
     end
     local a, b, c, d = look(60, true)
-    if not a and (say("shNearNow") or (S.shNearestTwistedDist(p) or 99) < 45) then a, b, c, d = look(140) end
+    if not a and (say("hideTwistedClose") or (S.hideNearestTwisted(p) or 99) < 45) then a, b, c, d = look(140) end
     if a then return a, b, c, d end
     local open = S.FP.openSpot(p)
     if open then return open, "cover", nil, "open" end
@@ -21255,7 +21255,7 @@ do
         if #list == 0 then return nil end
         local hum = hrp.Parent and _q.FindFirstChildOfClass(hrp.Parent, "Humanoid")
         local keep = tick() - lastDirT < 1.5 and lastDir or nil
-        local x, z = FP.fleeDir(pos.X, pos.Z, S.kmSpeed(hum), list, function(dx, dz)
+        local x, z = FP.fleeDir(pos.X, pos.Z, S.allowedPace(hum), list, function(dx, dz)
             local hit = _q.Raycast(workspace, pos, Vector3.new(dx, 0, dz) * 30, params())
             local far = hit and math.max(hit.Distance - 2, 0) or 30
             while far > 0 and not FP.ground(pos.X + dx * far, pos.Y, pos.Z + dz * far) do far = math.max(far - 10, 0) end
@@ -21276,11 +21276,11 @@ do
     function FP.openSpot(p)
         local ch = plr and plr.Character
         local hum = ch and _q.FindFirstChildOfClass(ch, "Humanoid")
-        local ws, list, c = S.kmSpeed(hum), FP.list(p, 140), {}
+        local ws, list, c = S.allowedPace(hum), FP.list(p, 140), {}
         for k = 0, 15 do
             for _, r in ipairs({ 14, 24, 36 }) do
                 local x, z = p.X + math.cos(k * math.pi / 8) * r, p.Z + math.sin(k * math.pi / 8) * r
-                if S.shTenOk(x, z) and S.shPumpkinOk(x, z) then c[#c + 1] = { x = x, z = z, s = FP.spare(p.X, p.Z, ws, x, z, list) } end
+                if S.hideTendrilFine(x, z) and S.hidePumpkinFine(x, z) then c[#c + 1] = { x = x, z = z, s = FP.spare(p.X, p.Z, ws, x, z, list) } end
             end
         end
         table.sort(c, function(a, b) return a.s > b.s end)
@@ -21326,16 +21326,16 @@ do
     function FP.leave(hrp, why)
         local base = R.fb()
         if not (S.autoEnabled and S.safeHide and base and _q.IsA(base, "BasePart")) or FP.leaving or tick() - (FP.leftT or 0) < 5 then return false end
-        if IsPanicActive() or S.floorIdle() or S.icedOver() or S.elevGoBusy or S.elevEscapeBusy or S.machineFalling or S.encounterActive
+        if panicRunning() or S.floorIsQuiet() or S.floorIsFrozen() or S.elevGoBusy or S.elevEscapeBusy or S.machineFalling or S.encounterActive
             or R.ibb(base, hrp.Position) or FP.secs(base.Position, true) < FP.DOOR_CLEAR then return false end
         FP.leaving, FP.leftT = true, tick()
         S.shNoEnterUntil = tick() + 4
-        regSpawn(function()
+        noteTask(function()
             pcall(function()
-                S.shLog("leave", why)
-                if S.shActive then S.safeHideExit(true) end
-                S.shReleaseLock(0.6)
-                S.elevGo(hrp, CFrame.new(base.Position + Vector3.new(0, C.teleportHeight or 2, 0)))
+                S.hideNote("leave", why)
+                if S.shActive then S.comeOutOfHiding(true) end
+                S.hideUnlock(0.6)
+                S.rideToLift(hrp, CFrame.new(base.Position + Vector3.new(0, C.teleportHeight or 2, 0)))
             end)
             S.shNoEnterUntil = tick()
             FP.leaving = false
@@ -21383,38 +21383,38 @@ do
     end
 end
 
-function S.kmSpeed(hum)
+function S.allowedPace(hum)
     local v = _q.GetAttribute(plr, "KM_MAX_PLAYER_SPEED")
     if type(v) == "number" and v > 0 and v < math.huge then return v end
     return hum and hum.WalkSpeed >= 1 and hum.WalkSpeed or 16
 end
-function S.sprintReal()
+function S.reallySprinting()
     if S.spr and S.spr.on and S.spr.fake == true then return true end
     local st = plr.Character and _q.FindFirstChild(plr.Character, "Stats")
     local v = st and _q.FindFirstChild(st, "Sprinting")
     return v ~= nil and _q.IsA(v, "BoolValue") and v.Value == true
 end
 local sprintTry, sprintMark = 0, 0
-function S.shSprintStop()
+function S.hideSprintEnd()
     if not S.shSprintOwned then return end
     S.shSprintOwned = false
-    if not S.autoSprint then pcall(R.FSprt, false) end
+    if not S.autoSprint then pcall(R.dashStraight, false) end
 end
 local pushT = 0
-function S.shSprintNow()
+function S.hideSprint()
     if S.shVelActive and tick() - pushT < 0.3 then return end
-    if not S.sprintReal() and tick() - sprintTry > 0.15 then
+    if not S.reallySprinting() and tick() - sprintTry > 0.15 then
         sprintTry, S.shSprintOwned = tick(), true
-        pcall(R.FSprt, true)
+        pcall(R.dashStraight, true)
     end
     if tick() - sprintMark < 1 then return end
     sprintMark = tick()
     local mine = sprintMark
     task.delay(3, function()
-        if sprintMark == mine and not (S.shActive or S.shTweening or S.shFleeing) then S.shSprintStop() end
+        if sprintMark == mine and not (S.shActive or S.shTweening or S.shFleeing) then S.hideSprintEnd() end
     end)
 end
-function S.shVel(root, dir, speed, noFace, height)
+function S.hideVelocity(root, dir, speed, noFace, height)
     if not (root and root.Parent and dir) or (S.elevTenOwn and not S._elevVel) then return false end
     local at = _q.FindFirstChild(root, "smb_goAt")
     if not at then at = Instance.new("Attachment"); at.Name = "smb_goAt"; at.Parent = root end
@@ -21434,11 +21434,11 @@ function S.shVel(root, dir, speed, noFace, height)
     end
     push.Parent = root
     S.shVelActive, pushT = true, tick()
-    S.shSprintStop()
+    S.hideSprintEnd()
     if not noFace and dir.X ^ 2 + dir.Z ^ 2 > 0.001 then root.CFrame = CFrame.lookAt(root.Position, root.Position + Vector3.new(dir.X, 0, dir.Z)) end
     return true
 end
-function S.shVelStop()
+function S.hideVelocityEnd()
     if S.elevTenOwn and not S._elevVel then return end
     S.shVelActive = false
     local root = plr.Character and _q.FindFirstChild(plr.Character, "HumanoidRootPart")
@@ -21451,26 +21451,26 @@ local tall = {}
 local function pace(root, hum)
     if tall.of ~= root.Parent then tall = { of = root.Parent, y = 0 } end
     tall.y = math.max(tall.y, root.Size.Y)
-    if tick() - (tall.t or 0) > 0.15 then tall.t, tall.pumpkin = tick(), say("pumpkinThreat", root.Position) end
+    if tick() - (tall.t or 0) > 0.15 then tall.t, tall.pumpkin = tick(), say("dangerFromPumpkin", root.Position) end
     local k = (tall.pumpkin and 1 or 0.92) * (root.Size.Y < tall.y * 0.97 and 0.7 or 1)
     return math.max((hum.WalkSpeed >= 1 and hum.WalkSpeed or 16) * k, 8)
 end
 
 _G.SHDbg = {}
-function S.shLog(what, why)
+function S.hideNote(what, why)
     local _, _, root = me3()
     local log = _G.SHDbg
     log[#log + 1] = { t = os.clock(), tag = what, info = why, hidden = S.shActive, kind = S.shSpotKind, part = S.shPart and S.shPart.Name, off = root and S.shPos and flat(root.Position, S.shPos) }
     if #log > 40 then table.remove(log, 1) end
 end
-function S.shDecodingGen()
+function S.hideCurrentMachine()
     local d = plr.Character and _q.FindFirstChild(plr.Character, "Decoding")
     return d and _q.IsA(d, "ObjectValue") and d.Value or nil
 end
-function S.shReleaseLock(max)
+function S.hideUnlock(max)
     local till = tick() + (max or 1.5)
     while true do
-        local g = S.shDecodingGen()
+        local g = S.hideCurrentMachine()
         if not g then return true end
         if tick() >= till then return false end
         pcall(R.fsg, g)
@@ -21478,9 +21478,9 @@ function S.shReleaseLock(max)
     end
 end
 local function unlock(max)
-    if S.shUnlocking or not S.shDecodingGen() then return end
+    if S.shUnlocking or not S.hideCurrentMachine() then return end
     S.shUnlocking = true
-    regSpawn(function() pcall(S.shReleaseLock, max); S.shUnlocking = false end)
+    noteTask(function() pcall(S.hideUnlock, max); S.shUnlocking = false end)
 end
 local LYING = { [Enum.HumanoidStateType.Physics] = true, [Enum.HumanoidStateType.PlatformStanding] = true, [Enum.HumanoidStateType.FallingDown] = true, [Enum.HumanoidStateType.Ragdoll] = true }
 local function isDown(hum, root) return hum.PlatformStand or LYING[hum:GetState()] == true or root.CFrame.UpVector.Y < 0.85 end
@@ -21498,7 +21498,7 @@ local function getUp(hum, root)
     hum:ChangeState(Enum.HumanoidStateType.Running)
 end
 local upTill = 0
-function S.shWatchGetUp(sec) upTill = tick() + (sec or 4) end
+function S.hideWatchRising(sec) upTill = tick() + (sec or 4) end
 
 local function grip(root)
     if S.shLV and S.shLV.Parent == root then return S.shLV end
@@ -21549,16 +21549,16 @@ local function stopTravel()
     S.shTweenGen = (S.shTweenGen or 0) + 1
     S.shTween, S.shTweening = nil, false
 end
-function S.shSpotHard(root)
-    if not (root and S.shPos and S.shPart and S.shPart.Parent) or S.shBlockedName(S.shPart) then return true end
+function S.hideSpotStrict(root)
+    if not (root and S.shPos and S.shPart and S.shPart.Parent) or S.hideIgnoresName(S.shPart) then return true end
     return taken(S.shPos)
 end
-function S.shCommit(root, pos, part, forced)
+function S.hideDecide(root, pos, part, forced)
     if not (root and pos) then return false end
     local old, was, p = S.shPart, S.shPos, root.Position
     if was then
-        if S.shRouteBlocked(p, pos) then return false end
-        if old and old.Parent and part ~= old and not S.shBlockedName(old) and not taken(was) and not (forced and flat(was, p) >= 2.5) then
+        if S.hideWayBlocked(p, pos) then return false end
+        if old and old.Parent and part ~= old and not S.hideIgnoresName(old) and not taken(was) and not (forced and flat(was, p) >= 2.5) then
             local op = OverlapParams.new()
             op.FilterType, op.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { part }
             if not part or #workspace:GetPartBoundsInBox(old.CFrame, old.Size + Vector3.one, op) == 0 then return false end
@@ -21568,20 +21568,20 @@ function S.shCommit(root, pos, part, forced)
     return true
 end
 local function choose(root, forced)
-    local at, kind, part, what = S.shPickSpot(root.Position)
-    if not at or not S.shCommit(root, at, part, forced) then return false, at ~= nil end
+    local at, kind, part, what = S.hideChooseSpot(root.Position)
+    if not at or not S.hideDecide(root, at, part, forced) then return false, at ~= nil end
     S.shSpotKind, S.shWhat, S.shNeedSpot, S.shSpotT, S.shNextDodge = kind, what, false, tick(), tick() + 0.3
     return true, true
 end
 local closerT = 0
-function S.shRepick(root, forced)
+function S.hideChooseAgain(root, forced)
     if not (S.shActive and root and root.Parent) then return false end
     if not forced then
-        if S.shPos and S.shPart and S.shPart.Parent and not S.shSpotHard(root) then S.shNeedSpot = false; return true end
-        if S.shPos and S.shNearestOn() and tick() - closerT > 0.4 then
+        if S.shPos and S.shPart and S.shPart.Parent and not S.hideSpotStrict(root) then S.shNeedSpot = false; return true end
+        if S.shPos and S.hideNearestFirst() and tick() - closerT > 0.4 then
             closerT = tick()
-            local at, _, part = S.shPickSpot(root.Position)
-            if at and flat(at, root.Position) + 3 < flat(S.shPos, root.Position) and S.shCommit(root, at, part) then S.shSpotT, S.shNeedSpot = tick(), false; return true end
+            local at, _, part = S.hideChooseSpot(root.Position)
+            if at and flat(at, root.Position) + 3 < flat(S.shPos, root.Position) and S.hideDecide(root, at, part) then S.shSpotT, S.shNeedSpot = tick(), false; return true end
         end
     end
     local _, any = choose(root, forced)
@@ -21597,13 +21597,13 @@ local function grabbed()
     for _, rm in ipairs(cr and _q.GetChildren(cr) or {}) do
         local f = _q.FindFirstChild(rm, "Monsters")
         for arm, owner in pairs(f and GRABS or {}) do
-            if _q.FindFirstChild(f, arm) and S.shChasingMe(_q.FindFirstChild(f, owner)) then arms.near = true end
+            if _q.FindFirstChild(f, arm) and S.hideHunters(_q.FindFirstChild(f, owner)) then arms.near = true end
         end
     end
     return arms.near
 end
 local function under(dist)
-    if S.icedOver() or not (S.shUnderTravel == true or S.bestHide) then return false end
+    if S.floorIsFrozen() or not (S.shUnderTravel == true or S.bestHide) then return false end
     return dist <= 8 or grabbed()
 end
 local function faceIn(part, root)
@@ -21656,16 +21656,16 @@ local function travel(root, live)
         local dt = math.min(Beat:Wait(), 0.05)
         if not live() then return end
         S.shTweenBeat = tick()
-        S.shSprintNow()
+        S.hideSprint()
         local at = root.Position
         if sent and (flat(at, sent) > 6 or math.abs(at.Y - sent.Y) > 8) then
             S.shLagbackT = tick()
             choose(root, true)
         end
         sent = nil
-        if S.shRouteBlocked(at, S.shPos) then
-            if tick() - blockT > 0.25 then blockT = tick(); S.shRepick(root, true) end
-            if S.shRouteBlocked(at, S.shPos) then return end
+        if S.hideWayBlocked(at, S.shPos) then
+            if tick() - blockT > 0.25 then blockT = tick(); S.hideChooseAgain(root, true) end
+            if S.hideWayBlocked(at, S.shPos) then return end
         end
         local goal, part = S.shPos, S.shPart
         if part ~= wall then wall, inside, wallT = part, false, tick() end
@@ -21683,7 +21683,7 @@ local function travel(root, live)
         end
         local deep, floorY = under(left), floorGoal(part, root)
         local y = at.Y < ground - 1.5 and ground or at.Y
-        if part and part.Parent then y = standY(goal.X, goal.Z, at.Y, root, hum, part) or y end
+        if part and part.Parent then y = standingHeight(goal.X, goal.Z, at.Y, root, hum, part) or y end
         if floorY then
             if inside or far <= 1.2 then y = floorY end
             if not deep and at.Y < ground - 1 then speed = math.min(speed, 10) end
@@ -21706,31 +21706,31 @@ local function travel(root, live)
         root.AssemblyLinearVelocity = Vector3.zero
     end
 end
-function S.shTweenTo(root)
-    if S.tenPrioNow and S.tenPrioNow() then return end
+function S.hideGlideTo(root)
+    if S.tendrilComesFirst and S.tendrilComesFirst() then return end
     stopTravel()
     local gen, off = S.shTweenGen, false
     S.shTween, S.shTweening, S.shTweenBeat = { Cancel = function() off = true end }, true, tick()
-    regSpawn(function()
+    noteTask(function()
         local ok, why = pcall(travel, root, function() return not off and S.shActive and S.shTweenGen == gen and root.Parent ~= nil end)
-        if not ok then S.shLog("travel", why) end
+        if not ok then S.hideNote("travel", why) end
         if S.shTweenGen ~= gen then return end
         S.shTween, S.shTweening, S.shAir = nil, false, false
         if S.shLV then S.shLV.Enabled = true end
         if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
-        S.shSprintStop()
+        S.hideSprintEnd()
     end)
 end
 
 local lastDir, lastDirT = nil, 0
 local function escapeDir(root)
     local p, sum = root.Position, Vector3.zero
-    for _, t in ipairs(S.getThreatPartsNear(p, 60)) do
+    for _, t in ipairs(S.dangerPartsAround(p, 60)) do
         local d = Vector3.new(p.X - t.part.Position.X, 0, p.Z - t.part.Position.Z)
         if d.Magnitude > 0.1 then sum += d / d.Magnitude ^ 3 end
     end
     if sum.Magnitude > 1e-6 then return sum.Unit end
-    local rolls, k = say("pumpkinThreat", p, 45)
+    local rolls, k = say("dangerFromPumpkin", p, 45)
     if rolls and type(k) == "table" then
         local off = Vector3.new(p.X - k.pos.X, 0, p.Z - k.pos.Z)
         if k.vel.Magnitude > 3 then
@@ -21748,21 +21748,21 @@ local function runDir(root)
     return tick() - lastDirT < 3 and lastDir or nil
 end
 local sideT, sideId = 0, 0
-function S.shSidestep(root)
+function S.hideStepAside(root)
     if panic() or tick() - sideT < 0.25 then return end
-    if S.elevInside and S.elevInside(root) and not say("pumpkinThreat", root.Position, 45) then return end
+    if S.standsInLift and S.standsInLift(root) and not say("dangerFromPumpkin", root.Position, 45) then return end
     sideT = tick()
     local hum = root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")
     if not hum then return end
-    S.refreshThreatPartsCache()
-    if #S.getThreatPartsCache() == 0 and not S.FP.pressed(root) then return end
+    S.rescanDangerParts()
+    if #S.knownDangerParts() == 0 and not S.FP.pressed(root) then return end
     local dir = runDir(root)
     if not dir then return end
-    if not S.shVel(root, dir, S.kmSpeed(hum), true) then hum:MoveTo(root.Position + dir * 15); return end
+    if not S.hideVelocity(root, dir, S.allowedPace(hum), true) then hum:MoveTo(root.Position + dir * 15); return end
     if S.shFleeing then return end
     sideId += 1
     local id = sideId
-    task.delay(0.35, function() if sideId == id and not S.shFleeing then S.shVelStop() end end)
+    task.delay(0.35, function() if sideId == id and not S.shFleeing then S.hideVelocityEnd() end end)
 end
 
 local searchId = 0
@@ -21771,41 +21771,41 @@ local function search(hold, depth, kind)
     searchId += 1
     local id = searchId
     S.shSearching, S.shSearchT = true, tick()
-    regSpawn(function()
+    noteTask(function()
         local till = tick() + math.max(hold or 3, 3) + 2
         while searchId == id and tick() < till and S.safeHide and not S.shActive do
             task.wait(0.2)
             local _, _, root = me3()
             if not root or panic() then break end
-            S.shSprintNow()
-            if shTwistedNear(root.Position) or say("shNearNow") or (S.shNearestTwistedDist(root.Position) or 99) < 45 then
+            S.hideSprint()
+            if hideTwistedWithin(root.Position) or say("hideTwistedClose") or (S.hideNearestTwisted(root.Position) or 99) < 45 then
                 till = math.max(till, tick() + 3)
-                say("shNoSpotFlee", root)
+                say("hideRunWithoutSpot", root)
             end
-            if say("shPickSpot", root.Position) then
+            if say("hideChooseSpot", root.Position) then
                 S.shSearching = false
-                pcall(S.safeHideEnter, root, hold, depth, kind)
+                pcall(S.goIntoHiding, root, hold, depth, kind)
                 break
             end
         end
         if searchId == id then S.shSearching = false end
     end)
 end
-function S.safeHideEnter(root, hold, depth, kind)
+function S.goIntoHiding(root, hold, depth, kind)
     local rolling, now = kind == "pumpkin", tick()
     if not S.safeHide or kind == "decode" or S.distractBusy then return false end
     if S.saferHide and (_q.GetAttribute(plr, "isBeingTeleported") == true or now < (S.tpHoldUntil or 0)) then return false end
-    if S.elevEscapeBusy or S.frontBusy or now < (S.pillowPrioUntil or 0) or panic() or say("elevEscapeWants") then return false end
+    if S.elevEscapeBusy or S.frontBusy or now < (S.pillowPrioUntil or 0) or panic() or say("wantsLiftEscape") then return false end
     if not rolling then
         if S.autoEnabled and S.AD.mode() == "safer" and say("elevChased") then return false end
-        if say("elevInside", root) or say("tenPrioNow") then return false end
+        if say("standsInLift", root) or say("tendrilComesFirst") then return false end
     end
-    if not S.encounterActive and S.skate.noWalls() and S.icedOver() and root and root.Parent then
-        if not S.onFakeFloor(root) then S.icedHop(root) end
+    if not S.encounterActive and S.skate.noWalls() and S.floorIsFrozen() and root and root.Parent then
+        if not S.standsOnFalseFloor(root) then S.hopOverIce(root) end
         return true
     end
     if S.encounterActive then return false end
-    S.shSprintNow()
+    S.hideSprint()
     if S.shFleeing or now < (S.shHurtUntil or 0) then return false end
     unlock(2)
     S.shNearestUntil = math.max(S.shNearestUntil or 0, now + 4)
@@ -21814,7 +21814,7 @@ function S.safeHideEnter(root, hold, depth, kind)
     if not hum or mine ~= root or now < (S.shNoEnterUntil or 0) then return false end
     if not rolling and S.FP.bigChase(root) and S.FP.leave(root, "big") then return false end
     if S.shSearching and now - (S.shSearchT or 0) <= 12 then return false end
-    local at, spot, part, what = S.shPickSpot(root.Position)
+    local at, spot, part, what = S.hideChooseSpot(root.Position)
     if not at then search(hold, depth, kind); return false end
     S.shPos, S.shPart, S.shSpotKind, S.shWhat, S.shNeedSpot = at, part, spot, what, false
     S.shRet, S.shGroundY, S.shEnterT, S.shSpotT = root.CFrame, root.Position.Y, now, now
@@ -21826,7 +21826,7 @@ function S.safeHideEnter(root, hold, depth, kind)
     root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
     pad(hum, root, at)
     grip(root)
-    S.shTweenTo(root)
+    S.hideGlideTo(root)
     return true
 end
 
@@ -21838,42 +21838,42 @@ local function leaveNow(noReturn)
     if root and ground and not noReturn and root.Position.Y < ground - 1 then
         root.AssemblyLinearVelocity = Vector3.zero
         S.shTeleporting = true
-        pcall(R.TpTo, root, CFrame.new(root.Position.X, ground, root.Position.Z) * root.CFrame.Rotation)
+        pcall(R.warpTo, root, CFrame.new(root.Position.X, ground, root.Position.Z) * root.CFrame.Rotation)
         S.shTeleporting = false
     end
     letGo()
     if root then
         root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
         hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-        S.shWatchGetUp(4)
+        S.hideWatchRising(4)
     end
 end
-function S.safeHideExit(noReturn)
-    S.shSprintStop()
+function S.comeOutOfHiding(noReturn)
+    S.hideSprintEnd()
     if not S.shActive or S.shExiting then return end
     S.shExiting = true
     local ok, why = pcall(function()
         local from = tick()
         while S.shActive and not noReturn do
             local _, _, root = me3()
-            if not root or not S.safeHide or S.encounterActive or panic() or say("elevEscapeWants") or say("tenPrioNow") then break end
-            if say("elevHoldBlocked") then S.shGroundY = nil; break end
+            if not root or not S.safeHide or S.encounterActive or panic() or say("wantsLiftEscape") or say("tendrilComesFirst") then break end
+            if say("cannotWaitInLift") then S.shGroundY = nil; break end
             if hunted(root) then S.shMaxUntil, S.shLastThreat = tick(), tick(); return end
-            if tick() - from > 4 or not S.shPos or not shTwistedNear(S.shPos, 5) then break end
+            if tick() - from > 4 or not S.shPos or not hideTwistedWithin(S.shPos, 5) then break end
             task.wait(0.1)
         end
         leaveNow(noReturn)
     end)
     if not ok then
-        S.shLog("exit", why)
+        S.hideNote("exit", why)
         S.shActive, S.shTeleporting = false, false
         pcall(letGo)
     end
     S.shExiting = false
 end
-function S.hideAway(root, base, hold)
-    if S.safeHide and not (S.autoEnabled and S.AD.mode() == "safer" and say("elevChased")) then return S.safeHideEnter(root, hold or 3, nil, "seen") end
-    return TeleportToBaseWithRetry(root, base)
+function S.moveOutOfSight(root, base, hold)
+    if S.safeHide and not (S.autoEnabled and S.AD.mode() == "safer" and say("elevChased")) then return S.goIntoHiding(root, hold or 3, nil, "seen") end
+    return warpHomeRetrying(root, base)
 end
 
 local was, levelT, faceT, betterT, searchT = nil, 0, 0, 0, 0
@@ -21883,7 +21883,7 @@ local function settle(root, hum, now)
     if not floorGoal(part, root) and now - levelT > 0.3 then
         levelT = now
         local p = root.Position
-        local y = standY(p.X, p.Z, p.Y, root, hum, part)
+        local y = standingHeight(p.X, p.Z, p.Y, root, hum, part)
         if y and math.abs(y - p.Y) > 0.12 then
             root.CFrame = CFrame.new(p.X, p.Y + math.clamp(y - p.Y, -0.5, 0.5), p.Z) * root.CFrame.Rotation
             root.AssemblyLinearVelocity = Vector3.zero
@@ -21898,7 +21898,7 @@ local function settle(root, hum, now)
         end
         if not covered(part, root) then
             local at = insidePoint(part, root, root.Position)
-            if (at - root.Position).Magnitude > 0.1 then S.shPos = at; S.shTweenTo(root) end
+            if (at - root.Position).Magnitude > 0.1 then S.shPos = at; S.hideGlideTo(root) end
         end
     end
 end
@@ -21912,40 +21912,40 @@ local function think()
         return
     end
     local now, p = tick(), root.Position
-    if S.encounterActive then S.safeHideExit(true); return end
-    if say("elevHoldBlocked") then S.shGroundY = nil; S.safeHideExit(true); return end
-    if say("tenPrioNow") or not S.safeHide or panic() then S.safeHideExit(); return end
+    if S.encounterActive then S.comeOutOfHiding(true); return end
+    if say("cannotWaitInLift") then S.shGroundY = nil; S.comeOutOfHiding(true); return end
+    if say("tendrilComesFirst") or not S.safeHide or panic() then S.comeOutOfHiding(); return end
     if was and not S.shTeleporting and (p - was.p).Magnitude > 50 * (now - was.t) + 8 then choose(root, true) end
     was = { p = p, t = now }
 
-    local ok, bad = pcall(GetDangerState)
+    local ok, bad = pcall(dangerLevel)
     if ok and bad or hunted(root) then
         S.shLastThreat, S.shClearSince = now, nil
         if say("slipAway", root) then return end
-        S.shSprintNow()
+        S.hideSprint()
     elseif S.floorStopActive and S.autoStopFloorEnabled then
         S.shLastThreat = now
     elseif now - S.shLastThreat >= (say("allFar") and 0.3 or 0.8) then
         S.shClearSince = nil
-        S.safeHideExit()
+        S.comeOutOfHiding()
         return
     else
         S.shClearSince = S.shClearSince or now
         if S.shTweening then stopTravel(); root.AssemblyLinearVelocity = Vector3.zero end
-        S.shSprintStop()
+        S.hideSprintEnd()
         return
     end
 
-    if S.shPart and (not S.shPart.Parent or S.shBlockedName(S.shPart)) then
+    if S.shPart and (not S.shPart.Parent or S.hideIgnoresName(S.shPart)) then
         mapT = nil
         if not choose(root) then S.shNeedSpot = true end
     end
-    if now - betterT > 0.15 then betterT = now; S.shRepick(root) end
+    if now - betterT > 0.15 then betterT = now; S.hideChooseAgain(root) end
     if S.shNeedSpot and now - searchT > 0.25 then
         searchT = now
-        if not choose(root) and not S.shSpotHard(root) then S.shNeedSpot = false end
+        if not choose(root) and not S.hideSpotStrict(root) then S.shNeedSpot = false end
     end
-    local cut = not S.shTweening and flat(p, S.shPos) > 1.2 and S.shRouteBlocked(p, S.shPos)
+    local cut = not S.shTweening and flat(p, S.shPos) > 1.2 and S.hideWayBlocked(p, S.shPos)
     if cut and now - searchT > 0.25 then searchT = now; cut = not choose(root, true) end
     if S.shNeedSpot or cut then
         if S.shTweening then stopTravel() end
@@ -21955,7 +21955,7 @@ local function think()
         hold.VectorVelocity = dir and dir * math.max(hum.WalkSpeed, 14) or Vector3.zero
         return
     end
-    if now >= S.shNextDodge and not (S.shSproutOk(S.shPos.X, S.shPos.Z) and S.shPumpkinOk(S.shPos.X, S.shPos.Z)) then
+    if now >= S.shNextDodge and not (S.hideSproutFine(S.shPos.X, S.shPos.Z) and S.hidePumpkinFine(S.shPos.X, S.shPos.Z)) then
         S.shNextDodge = now + 1.5
         choose(root)
     end
@@ -21964,17 +21964,17 @@ local function think()
     grip(root).VectorVelocity = Vector3.zero
     pad(hum, root, S.shPos)
     if not S.shTweening then
-        if flat(p, S.shPos) > 1.2 and not S.shRouteBlocked(p, S.shPos) then S.shTweenTo(root) else settle(root, hum, now) end
+        if flat(p, S.shPos) > 1.2 and not S.hideWayBlocked(p, S.shPos) then S.hideGlideTo(root) else settle(root, hum, now) end
     end
     if isDown(hum, root) then getUp(hum, root) end
 end
 if not R.isR then
-    regSpawn(function()
+    noteTask(function()
         while true do
             task.wait(0.1)
             local ok, why = pcall(think)
             if not ok then
-                S.shLog("think", why)
+                S.hideNote("think", why)
                 if S.shActive then pcall(leaveNow, true) end
                 S.shExiting = false
             end
@@ -21992,7 +21992,7 @@ local function onHurt(root, now)
     pcall(S.FP.onHit, root)
     if not S.shActive then return end
     S.shLastThreat = now + 1.5
-    if now - hitT >= 2.5 and now - (S.shSpotT or 0) >= 1 and S.shSpotHard(root) then
+    if now - hitT >= 2.5 and now - (S.shSpotT or 0) >= 1 and S.hideSpotStrict(root) then
         hitT = now
         if not choose(root) then S.shNeedSpot = true end
     end
@@ -22010,10 +22010,10 @@ local function stuck(hum, root, now)
     if not stuckP or (root.Position - stuckP).Magnitude > (hurry and 0.8 or 1.2) then stuckP, stuckT = root.Position, now; return end
     if now - stuckT < (hurry and 1 or 2.5) then return end
     stuckP = nil
-    S.shLog("stuck")
+    S.hideNote("stuck")
     unlock(1.5)
     stopTravel()
-    S.shRepick(root, true)
+    S.hideChooseAgain(root, true)
     getUp(hum, root)
 end
 local function leftovers(ch, hum, root, now)
@@ -22021,14 +22021,14 @@ local function leftovers(ch, hum, root, now)
     local stray = S.shLV ~= nil
     for i = 1, 5 do stray = stray or (i ~= 4 and _q.FindFirstChild(root, PIECES[i]) ~= nil) end
     if not stray and hum.PlatformStand then
-        local d = S.shNearestTwistedDist(root.Position)
+        local d = S.hideNearestTwisted(root.Position)
         stray = not (d and d < 12)
     end
     if not stray then strayT = nil; return end
     strayT = strayT or now
     if now - strayT < 1.2 then return end
     strayT = nil
-    S.shVelStop()
+    S.hideVelocityEnd()
     letGo()
     for _, n in ipairs(PIECES) do
         local x = _q.FindFirstChild(root, n)
@@ -22037,7 +22037,7 @@ local function leftovers(ch, hum, root, now)
     getUp(hum, root)
 end
 local function afterMachine(ch, hum, root, now)
-    if S.shDecodingGen() then lockT = now + 3.5; return end
+    if S.hideCurrentMachine() then lockT = now + 3.5; return end
     if now > lockT or busy() or S.shUnlocking or (fs and fs.flying) then return end
     for i, n in ipairs(PIECES) do
         local x = i <= 4 and _q.FindFirstChild(root, n)
@@ -22055,7 +22055,7 @@ local function below(ch, hum, root, now)
     belowLook = now
     local st, on = _q.FindFirstChild(ch, "Stats"), R.gfv()
     local lift = st and _q.FindFirstChild(st, "InElevator")
-    if not S.autoEnabled or busy() or S.gigiBusy or S.shDecodingGen() or hum.WalkSpeed < 1 or R.IDec()
+    if not S.autoEnabled or busy() or S.gigiBusy or S.hideCurrentMachine() or hum.WalkSpeed < 1 or R.amExtracting()
         or not (on and _q.IsA(on, "BoolValue") and on.Value) or (lift and _q.IsA(lift, "BoolValue") and lift.Value) then belowT = nil; return end
     local p = root.Position
     local roof = not _q.Raycast(workspace, p, Vector3.new(0, -10, 0), seeThrough()) and building(p, Vector3.new(0, 40, 0))
@@ -22078,9 +22078,9 @@ if not R.isR then
         if (S.shActive or S.shTweening) and S.shGroundY and S.shRet and root.Position.Y < S.shGroundY - 14 then
             S.shTeleporting = true
             root.AssemblyLinearVelocity = Vector3.zero
-            pcall(R.TpTo, root, S.shRet)
+            pcall(R.warpTo, root, S.shRet)
             S.shTeleporting = false
-            S.safeHideExit(true)
+            S.comeOutOfHiding(true)
             return
         end
         stuck(hum, root, now)
@@ -22095,9 +22095,9 @@ if not R.isR then
         searchId += 1
         S.shNeedSpot, S.shSearching, S.shFleeing, S.shUnlocking, S.shExiting = false, false, false, false, false
         S.shNoEnterUntil = tick() + 1.5
-        S.shVelStop()
-        S.shSprintStop()
-        if S.shActive then S.safeHideExit(true) end
+        S.hideVelocityEnd()
+        S.hideSprintEnd()
+        if S.shActive then S.comeOutOfHiding(true) end
         letGo()
     end)
 end
@@ -22123,19 +22123,19 @@ do
         quirks.other = other
         return quirks
     end
-    function _G.QuirkSet(ch) return readQuirks(ch) end
-    function _G.IsQuirkTrack(t)
+    function _G.setQuirkMotion(ch) return readQuirks(ch) end
+    function _G.isQuirkMotion(t)
         local a = t.Animation
         local id = a and a.AnimationId or ""
         if quirks[id] then return true end
         if quirks.other and quirks.other[id] then return false end
         return (t.Name .. " " .. (a and a.Name or "")):lower():find("quirk", 1, true) ~= nil
     end
-    function S.scriptWalkNow()
+    function S.hubIsWalking()
         return S.buyWalking == true
     end
-    function S.animFeatureOn()
-        if not R.isR then return S.scriptWalkNow() end
+    function S.motionSwitchOn()
+        if not R.isR then return S.hubIsWalking() end
         return (S.autoRunSolo or S.autoJoinRun or S.autoJoinMatch or S.hollowSolo or S.hollowRun or S.autoRunSoloLabs or S.autoJoinRunLabs or S.autoJoinMatchLabs) == true
     end
     local function moving(hum, root)
@@ -22146,13 +22146,13 @@ do
     local tracks, tracksOf, heard = {}, nil, nil
     local function quiet() for _, t in pairs(tracks) do if t.IsPlaying then t:Stop(0.15) end end end
     local function noQuirks(an)
-        for _, t in ipairs(an:GetPlayingAnimationTracks()) do if _G.IsQuirkTrack(t) then t:Stop(0) end end
+        for _, t in ipairs(an:GetPlayingAnimationTracks()) do if _G.isQuirkMotion(t) then t:Stop(0) end end
     end
     S.Core.every("walk animation", 0.1, function()
         local ch = plr.Character
         local hum, root = ch and _q.FindFirstChildOfClass(ch, "Humanoid"), ch and _q.FindFirstChild(ch, "HumanoidRootPart")
         local an = hum and _q.FindFirstChildOfClass(hum, "Animator")
-        if not (an and root) or hum.Health <= 0 or not S.animFeatureOn() or not moving(hum, root) then
+        if not (an and root) or hum.Health <= 0 or not S.motionSwitchOn() or not moving(hum, root) then
             if next(tracks) then quiet() end
             return
         end
@@ -22161,12 +22161,12 @@ do
             tracks, tracksOf = {}, an
             if heard then heard:Disconnect() end
             heard = an.AnimationPlayed:Connect(function(t)
-                if S.animFeatureOn() and root.Parent and moving(hum, root) and _G.IsQuirkTrack(t) then t:Stop(0) end
+                if S.motionSwitchOn() and root.Parent and moving(hum, root) and _G.isQuirkMotion(t) then t:Stop(0) end
             end)
         end
         readQuirks(ch)
         noQuirks(an)
-        local name = _G.MoveAnimName(ch, S.sprintReal())
+        local name = _G.walkMotionName(ch, S.reallySprinting())
         for n, t in pairs(tracks) do if n ~= name and t.IsPlaying then t:Stop(0.15) end end
         local t = tracks[name]
         if not t then
@@ -22178,7 +22178,7 @@ do
             tracks[name] = t
         end
         if not t.IsPlaying then t:Play(0.15) end
-    end, function() return S.animFeatureOn() or next(tracks) ~= nil end)
+    end, function() return S.motionSwitchOn() or next(tracks) ~= nil end)
 end
 
 if R.isR then
@@ -22211,7 +22211,7 @@ local function far(a, b) return ((a - b) * Vector3.new(1, 0, 1)).Magnitude end
 local function friend(p)
     if friends[p] == nil then
         friends[p] = false
-        regSpawn(function() local ok, v = pcall(plr.IsFriendsWith, plr, p.UserId); if ok then friends[p] = v == true else friends[p] = nil end end)
+        noteTask(function() local ok, v = pcall(plr.IsFriendsWith, plr, p.UserId); if ok then friends[p] = v == true else friends[p] = nil end end)
     end
     return friends[p]
 end
@@ -22267,11 +22267,11 @@ end
 local function post(what, button)
     local ok, why = false, nil
     if S.isXeno then
-        local net = S.gcModule and S.gcModule("Post", "Network")
+        local net = S.moduleFromMemory and S.moduleFromMemory("Post", "Network")
         ok = net ~= nil and pcall(net.Post, net, what)
     else
         ok, why = pcall(function() require(Storage.SharedUtils.Network):Post(what) end)
-        if not ok then S.requireFailed(why) end
+        if not ok then S.moduleNotLoaded(why) end
     end
     if ok or not firesignal then return end
     local main = _q.FindFirstChild(plr.PlayerGui, "MainGui")
@@ -22411,7 +22411,7 @@ local curInst, enterT = nil, 0
 local okMod, GA = false, nil
 if S.execRequireOk then
     okMod, GA = pcall(function() return require(game:GetService("ReplicatedStorage").Modules.GenArcade.SwimmyBarnaby) end)
-    if not okMod then S.requireFailed(GA) end
+    if not okMod then S.moduleNotLoaded(GA) end
 end
 local hookOk = okMod and type(GA) == "table"
     local watching, watchId = true, {}
@@ -22500,7 +22500,7 @@ local function rest(s, f)
         end
     end
 end
-regC(game:GetService("RunService").RenderStepped, function()
+noteLink(game:GetService("RunService").RenderStepped, function()
     local s = curInst
     if S.instantBarnaby and not S.instantBlocked then
         local f = live(s)
@@ -22551,7 +22551,7 @@ local function cabinets(root)
             local st = _q.FindFirstChild(g, "SwimmyBarnaby") and _q.FindFirstChild(g, "Stats")
             if st then
                 local who, done, part = _q.FindFirstChild(st, "ActivePlayer"), _q.FindFirstChild(st, "Completed"), _q.FindFirstChild(g, "Prompt")
-                if who and who.Value ~= nil and S.isMe(who.Value) then return true end
+                if who and who.Value ~= nil and S.isLocalPerson(who.Value) then return true end
                 local pp = part and _q.FindFirstChildWhichIsA(part, "ProximityPrompt", true)
                 if pp and pp.Enabled and not (done and done.Value) and not (who and who.Value ~= nil) then
                     local d = (part.Position - root.Position).Magnitude
@@ -22563,8 +22563,8 @@ local function cabinets(root)
     return false, best, near
 end
 local function busy()
-    return IsPanicActive() or S.shBusy and S.shBusy() or S.frontBusy or S.pickingUp or S.gigiBusy or S.collectBusy or S.totBusy
-        or (S.pillowUntil or 0) > tick() or S.aeRunning and S.aeRunning()
+    return panicRunning() or S.hideIsBusy and S.hideIsBusy() or S.frontBusy or S.pickingUp or S.gigiBusy or S.collectBusy or S.totBusy
+        or (S.pillowUntil or 0) > tick() or S.encounterBusy and S.encounterBusy()
 end
 S.Core.every("barnaby", 0.3, function()
     local ch = plr.Character
@@ -22591,7 +22591,7 @@ S.Core.every("barnaby", 0.3, function()
         local side = (root.Position - cab.at) * Vector3.new(1, 0, 1)
         side = side.Magnitude > 0.01 and side.Unit or Vector3.new(0, 0, 1)
         root.AssemblyLinearVelocity = Vector3.zero
-        R.TpTo(root, CFrame.new(cab.at + side * 3 + Vector3.new(0, 3, 0)))
+        R.warpTo(root, CFrame.new(cab.at + side * 3 + Vector3.new(0, 3, 0)))
         task.wait(0.4)
     end
     local hold = cab.pp.HoldDuration
@@ -22610,7 +22610,7 @@ arcade()
 end
 
 local function links()
-function S.ncPickupOff() if not S.NoclipLocked() then R.NTg(false) end end
+function S.ghostWalkOffForPickup() if not S.ghostWalkLocked() then R.NTg(false) end end
 local function flip(name, key, on)
     if key then S[key] = on end
     local row = ui[name]
@@ -22630,7 +22630,7 @@ S.Core.every("switches", 0.3, function()
     if R.isR then return end
     local need = on or raw("autoGigiClaw")
     if S.doorHeld or not need then
-        if S.shActive and S.safeHideExit then S.safeHideExit() end
+        if S.shActive and S.comeOutOfHiding then S.comeOutOfHiding() end
     elseif not hideFor and not S.safeHide then flip("safeHideTog", "safeHide", true) end
     if not S.doorHeld then hideFor = need end
 end)
@@ -22642,7 +22642,7 @@ local lent = false
 S.Core.every("noclip switch", 0.05, function()
     local row = ui.noclipTog
     local shows = row and row.GetState and row.GetState() == true
-    if S.NoclipLocked() then
+    if S.ghostWalkLocked() then
         if row and not shows then lent = true; flip("noclipTog", nil, true) end
         if not (S.noclip and nc.enabled) then R.NTg(true) end
     elseif lent then
@@ -22666,13 +22666,13 @@ local function me3()
     return nil
 end
 local function calledBack() return _q.GetAttribute(plr, "isBeingTeleported") == true end
-local function panicOn() local ok, v = pcall(S.IsPanicActive); return ok and v == true end
+local function panicHasStarted() local ok, v = pcall(S.panicRunning); return ok and v == true end
 function AD.mode()
     return not S.safeHide and "normal" or S.saferHide and "safer" or "safe"
 end
 function AD.parts()
-    S.refreshThreatPartsCache()
-    return S.getThreatPartsCache()
+    S.rescanDangerParts()
+    return S.knownDangerParts()
 end
 local function edge(ring, p)
     local cf, h, l = ring.CFrame, ring.Size / 2, ring.CFrame:PointToObjectSpace(p)
@@ -22692,7 +22692,7 @@ function AD.clearance(p, list)
 end
 function AD.near(p, dist, list) return AD.clearance(p, list or AD.parts()) <= dist end
 function AD.triggered(p) return AD.near(p, cfg.triggerR) end
-function AD.awayDir(p, list, range)
+function AD.directionAway(p, list, range)
     local sum = Vector3.zero
     for _, r in ipairs(list) do
         local d, out = edge(r, p)
@@ -22700,7 +22700,7 @@ function AD.awayDir(p, list, range)
     end
     return sum.Magnitude > 1e-3 and sum.Unit or nil
 end
-function AD.stopExtract()
+function AD.quitMachine()
     local ok, g = pcall(R.gag)
     if ok and g then pcall(R.fsg, g); pcall(R.fsgcr, g) end
 end
@@ -22729,25 +22729,25 @@ local function search(p, but, list, need, from, to, step, count, along)
     end
     return best
 end
-function AD.pickClearAt(p, but, list, need) return search(p, but, list, need, 6, 24, 6, 12) end
-function AD.pickClear(root, list, need) return search(root.Position, root.Parent, list, need, 40, 70, 10, 16, AD.awayDir(root.Position, list, cfg.awayRange)) end
+function AD.clearToPickAt(p, but, list, need) return search(p, but, list, need, 6, 24, 6, 12) end
+function AD.clearToPick(root, list, need) return search(root.Position, root.Parent, list, need, 40, 70, 10, 16, AD.directionAway(root.Position, list, cfg.awayRange)) end
 local function noHiding(sec)
     S.shNoEnterUntil = math.max(S.shNoEnterUntil or 0, tick() + sec)
-    if S.shActive and not S.shExiting then task.spawn(S.safeHideExit, true) end
+    if S.shActive and not S.shExiting then task.spawn(S.comeOutOfHiding, true) end
 end
 
 local pushing, markP, markT, outT = false, nil, 0, 0
-local function pushStop()
+local function shoveEnd()
     if not pushing then return end
     pushing = false
-    if not S.shFleeing then S.shVelStop() end
+    if not S.shFleeing then S.hideVelocityEnd() end
 end
-local function pushStep(root, hum)
+local function shoveStep(root, hum)
     local p, list, close = root.Position, AD.parts(), {}
     for _, r in ipairs(list) do if edge(r, p) <= PUSH then close[#close + 1] = r end end
-    if #close == 0 then pushStop(); return false end
-    local dir = AD.awayDir(p, close, PUSH) or Vector3.zero
-    for _, q in ipairs(S.shTwistedHazards(p, 25)) do
+    if #close == 0 then shoveEnd(); return false end
+    local dir = AD.directionAway(p, close, PUSH) or Vector3.zero
+    for _, q in ipairs(S.hideDangers(p, 25)) do
         local d = (p - q) * Vector3.new(1, 0, 1)
         if d.Magnitude > 0.1 then dir += d.Unit / (d.Magnitude + 1) ^ 2 end
     end
@@ -22756,7 +22756,7 @@ local function pushStep(root, hum)
     local now = tick()
     if now - outT > 0.6 then outT = now; noHiding(1) else S.shNoEnterUntil = math.max(S.shNoEnterUntil or 0, now + 1) end
     if not pushing then pushing, markP, markT = true, p, now end
-    S.shVel(root, dir, S.kmSpeed(hum), true)
+    S.hideVelocity(root, dir, S.allowedPace(hum), true)
     if now - markT > 0.35 then
         if (p - markP).Magnitude < 3 then
             local rp = RaycastParams.new()
@@ -22770,12 +22770,12 @@ local function pushStep(root, hum)
     end
     return true
 end
-S.Core.World.watch("attack rings", { names = S.THREAT_PART_NAMES, class = "BasePart" }, function(o) S.addThreatPart(o) end, true)
-regC(rs.Heartbeat, function()
-    if not pushing and #S.getThreatPartsCache() == 0 then return end
+S.Core.World.watch("attack rings", { names = S.THREAT_PART_NAMES, class = "BasePart" }, function(o) S.noteDangerPart(o) end, true)
+noteLink(rs.Heartbeat, function()
+    if not pushing and #S.knownDangerParts() == 0 then return end
     local _, hum, root = me3()
-    if AD.mode() ~= "safe" or not root or S.elevInside(root) then return pushStop() end
-    pushStep(root, hum)
+    if AD.mode() ~= "safe" or not root or S.standsInLift(root) then return shoveEnd() end
+    shoveStep(root, hum)
 end)
 
 local function hop(root, at)
@@ -22785,59 +22785,59 @@ local function hop(root, at)
 end
 local nextHop = 0
 function AD.normal(root)
-    AD.stopExtract()
+    AD.quitMachine()
     if tick() >= nextHop then
         nextHop = tick() + 0.2
-        local at = AD.pickClear(root, AD.parts(), cfg.clearR)
+        local at = AD.clearToPick(root, AD.parts(), cfg.clearR)
         if at then hop(root, at) end
     end
     return true
 end
 function AD.safe(root)
-    AD.stopExtract()
-    if not S.shActive and tick() >= (S.shNoEnterUntil or 0) then pcall(S.safeHideEnter, root, 3, nil, "threat") end
-    S.shSidestep(root)
+    AD.quitMachine()
+    if not S.shActive and tick() >= (S.shNoEnterUntil or 0) then pcall(S.goIntoHiding, root, 3, nil, "threat") end
+    S.hideStepAside(root)
     return true
 end
 local dropping, dropAgain, front, frontAgain, travelling = false, 0, false, 0, false
 S.frontBusy = false
 local function iced(root)
-    if not S.icedOver() then return false end
+    if not S.floorIsFrozen() then return false end
     local floor = S.fakeFloor(true)
     if not floor then return false end
-    if onLift(root, floor) and not S.inRealElevator(root) or S.onFakeFloor(root) then return true end
+    if onLift(root, floor) and not S.insideTrueLift(root) or S.standsOnFalseFloor(root) then return true end
     noHiding(1)
-    pushStop()
-    hop(root, S.elevSpot(floor))
+    shoveEnd()
+    hop(root, S.placeInLift(floor))
     return true
 end
 function AD.safer(root, hum)
-    AD.stopExtract()
+    AD.quitMachine()
     if dropping or front or S.machineFalling or S.elevGoBusy or calledBack() then return true end
     if S.elevEscapeBusy then return false end
-    if S.icedOver() then return iced(root) or pushStep(root, hum) or true end
-    if tick() < dropAgain and AD.clearance(root.Position, AD.parts()) > 16 then pushStep(root, hum); return true end
+    if S.floorIsFrozen() then return iced(root) or shoveStep(root, hum) or true end
+    if tick() < dropAgain and AD.clearance(root.Position, AD.parts()) > 16 then shoveStep(root, hum); return true end
     noHiding(1)
     dropping = true
     task.spawn(function()
         local function clear(last)
             local list = AD.parts()
             if last and AD.clearance(last, list) >= cfg.clearR then return last end
-            return AD.pickClear(root, list, cfg.clearR) or last
+            return AD.clearToPick(root, list, cfg.clearR) or last
         end
         local _, why = fall(root, hum, {
             wait = 3, to = clear,
             quit = function() return AD.mode() ~= "safer" or not S.autoEnabled or S.machineFalling or S.elevGoBusy end,
-            each = function() pushStep(root, hum) end,
+            each = function() shoveStep(root, hum) end,
             stuck = function() local at = clear(); if at then hop(root, at) end; return true end,
         })
         if why == "skating" then iced(root) end
-        pushStop()
+        shoveEnd()
         dropping, dropAgain = false, tick() + 3
     end)
     return true
 end
-function AD.saferTravel(root, hum, at, abort, onLand)
+function AD.saferTrip(root, hum, at, abort, onLand)
     if travelling or dropping or front or S.elevEscapeBusy then return false, "busy" end
     if not (root and root.Parent and hum) then return false, "abort" end
     travelling = true
@@ -22849,7 +22849,7 @@ function AD.saferTravel(root, hum, at, abort, onLand)
             if AD.mode() ~= "safer" or not S.autoEnabled or dropping or front or S.elevEscapeBusy or (abort and abort() == true) then return true end
             if tick() >= lookT then
                 lookT = tick() + 0.05
-                tendril = S.tenPushBusy or S.shFleeing or S.tenThreatAt(at) or (down and S.tenThreatNow()) or false
+                tendril = S.tenPushBusy or S.shFleeing or S.tendrilDangerAt(at) or (down and S.tendrilDangerNow()) or false
             end
             return tendril
         end,
@@ -22864,9 +22864,9 @@ function AD.saferTravel(root, hum, at, abort, onLand)
 end
 
 local function doorway()
-    local b = S.realElevBase()
+    local b = S.trueLiftFloor()
     if not b then return nil end
-    local f = S.elevFrontCF(b, b.Position).LookVector * Vector3.new(1, 0, 1)
+    local f = S.pointBeforeLift(b, b.Position).LookVector * Vector3.new(1, 0, 1)
     if f.Magnitude < 0.01 then return nil end
     f = f.Unit
     local side = Vector3.new(-f.Z, 0, f.X)
@@ -22890,19 +22890,19 @@ local function atDoor(root)
     return cf ~= nil and off(cf, h, root.Position) == 0
 end
 local function floorOn() local f = R.gfv(); return f ~= nil and _q.IsA(f, "BoolValue") and f.Value == true end
-local function gone() return AD.mode() ~= "safer" or not S.autoEnabled or panicOn() end
+local function gone() return AD.mode() ~= "safer" or not S.autoEnabled or panicHasStarted() end
 local function upstairs(root, hum, caught)
     front, S.frontBusy = true, true
-    pushStop()
+    shoveEnd()
     task.spawn(function()
         local floor, lift = S.fakeFloor(true)
         local ok = pcall(function()
             local since = tick()
             local function to()
-                if not (floor and floor.Parent) or S.labElevBlocked(lift) then floor, lift = S.fakeFloor(true) end
-                return floor and S.elevSpot(floor) or nil
+                if not (floor and floor.Parent) or S.labLiftShut(lift) then floor, lift = S.fakeFloor(true) end
+                return floor and S.placeInLift(floor) or nil
             end
-            local o = { to = to, but = lift, there = function() return floor ~= nil and onLift(root, floor) and not S.inRealElevator(root) end }
+            local o = { to = to, but = lift, there = function() return floor ~= nil and onLift(root, floor) and not S.insideTrueLift(root) end }
             if caught then
                 o.quit = function() return hum.Health <= 0 or not root.Parent or gone() or S.machineFalling or S.elevGoBusy or travelling end
                 S.fallLand(o, root, since)
@@ -22916,7 +22916,7 @@ local function upstairs(root, hum, caught)
                 nearT = nearT or tick()
                 if tick() - nearT < 0.35 then return end
                 nearT = tick() + 0.15
-                local at = AD.pickClear(root, AD.parts(), cfg.clearR)
+                local at = AD.clearToPick(root, AD.parts(), cfg.clearR)
                 if at then hop(root, at) end
             end
             for _ = 1, 5 do
@@ -22931,30 +22931,30 @@ local function upstairs(root, hum, caught)
     end)
 end
 S.Core.every("front door", 0.05, function()
-    if AD.mode() ~= "safer" or front or dropping or tick() < frontAgain or S.elevEscapeBusy or S.machineFalling or S.elevGoBusy or calledBack() or panicOn() or not floorOn() then return end
+    if AD.mode() ~= "safer" or front or dropping or tick() < frontAgain or S.elevEscapeBusy or S.machineFalling or S.elevGoBusy or calledBack() or panicHasStarted() or not floorOn() then return end
     local _, hum, root = me3()
     if not root then return end
-    local inside = S.inRealElevator(root)
+    local inside = S.insideTrueLift(root)
     if not (inside or atDoor(root)) or not (guarded(6) or (not inside and P.gcc() >= C.chaseCountThreshold)) then return end
     local floor = S.fakeFloor(true)
     if not floor or (onLift(root, floor) and not inside) or iced(root) then return end
     upstairs(root, hum)
 end, function() return S.autoEnabled == true and not R.isR end)
-regC(plr:GetAttributeChangedSignal("isBeingTeleported"), function()
+noteLink(plr:GetAttributeChangedSignal("isBeingTeleported"), function()
     if not calledBack() then S.tpHoldUntil = tick() + 0.6; return end
-    if AD.mode() ~= "safer" or not S.autoEnabled or front or dropping or travelling or S.elevEscapeBusy or S.machineFalling or S.elevGoBusy or panicOn() or not floorOn() then return end
+    if AD.mode() ~= "safer" or not S.autoEnabled or front or dropping or travelling or S.elevEscapeBusy or S.machineFalling or S.elevGoBusy or panicHasStarted() or not floorOn() then return end
     local _, hum, root = me3()
     if not root or not guarded(30) or iced(root) then return end
     if not S.fakeFloor(true) then return end
-    S.elevClaimPlayer(true)
+    S.liftTakesPlayer(true)
     upstairs(root, hum, true)
 end)
 
-function S.threatPartGuard(root)
+function S.watchDangerParts(root)
     if not (root and root.Parent and _q.FindFirstChild(workspace, "CurrentRoom")) then return false end
     local mode = AD.mode()
     if not AD.triggered(root.Position) then return false end
-    if S.elevInside(root) and not (mode == "safer" and atDoor(root) and not S.inRealElevator(root)) then AD.stopExtract(); return true end
+    if S.standsInLift(root) and not (mode == "safer" and atDoor(root) and not S.insideTrueLift(root)) then AD.quitMachine(); return true end
     local ok, done = pcall(AD[mode], root, _q.FindFirstChildOfClass(root.Parent, "Humanoid"))
     return ok and done == true
 end
@@ -22969,7 +22969,7 @@ end
 S.GUEST_T, S.GUEST_R = 1.8, 14
 local function guest(m, root)
     local floor = _q.FindFirstChild(m, "Floor", true) or _q.FindFirstChild(m, "Base", true)
-    local at = floor and S.elevSpot(floor)
+    local at = floor and S.placeInLift(floor)
     if not at then return false end
     local ours = root ~= nil and holds(m, root.Position)
     if ours and P.gcc() > 0 then
@@ -22987,24 +22987,24 @@ local jumpT = 0
 S.Core.every("rings in elevators", 0.1, function()
     local list, lifts = AD.parts(), nil
     local _, _, body = me3()
-    if (S.safeHide or S.autoEnabled) and not S.distractBusy and not panicOn() then
+    if (S.safeHide or S.autoEnabled) and not S.distractBusy and not panicHasStarted() then
         lifts = S.fakeElevModels()
-        for _, m in ipairs(lifts) do if not S.hasDandyShop(m) and guest(m, body) then S.feThreatMark(m, 4) end end
+        for _, m in ipairs(lifts) do if not S.storeOnFloor(m) and guest(m, body) then S.markFalseLiftDanger(m, 4) end end
     end
     if #list == 0 and next(S.feThreat) == nil then return end
     lifts = lifts or S.fakeElevModels()
     for _, m in ipairs(lifts) do
-        for _, r in ipairs(list) do if holds(m, r.Position) and not S.hasDandyShop(m) then S.feThreatMark(m); break end end
+        for _, r in ipairs(list) do if holds(m, r.Position) and not S.storeOnFloor(m) then S.markFalseLiftDanger(m); break end end
     end
-    if tick() - jumpT < 0.35 or S.elevEscapeBusy or S.elevGoBusy or S.frontBusy or panicOn() then return end
+    if tick() - jumpT < 0.35 or S.elevEscapeBusy or S.elevGoBusy or S.frontBusy or panicHasStarted() then return end
     local _, _, root = me3()
-    if not root or not S.elevInside(root) then return end
+    if not root or not S.standsInLift(root) then return end
     for _, m in ipairs(lifts) do
-        if S.feThreatActive(m) and holds(m, root.Position) then
-            local p = S.emergencyBasePart()
-            if not p or S.onPanicHidePart(root, p) then return end
-            S.elevClaimPlayer(true)
-            if S.icedOver() then hop(root, S.panicHideCF(p).Position) else S.elevGo(root, S.panicHideCF(p)) end
+        if S.falseLiftDanger(m) and holds(m, root.Position) then
+            local p = S.backupFloorPart()
+            if not p or S.standsOnPanicSpot(root, p) then return end
+            S.liftTakesPlayer(true)
+            if S.floorIsFrozen() then hop(root, S.panicSpotPoint(p).Position) else S.rideToLift(root, S.panicSpotPoint(p)) end
             jumpT = tick()
             return
         end
@@ -23013,20 +23013,20 @@ S.Core.every("rings in elevators", 0.1, function()
     local here = AD.clearance(root.Position, list)
     if here > 16 or calledBack() then return end
     local floor = S.fakeFloor()
-    local at = floor and S.elevSpot(floor)
+    local at = floor and S.placeInLift(floor)
     if at and AD.clearance(at, list) > math.max(here, 16) then jumpT = tick(); hop(root, at) end
 end, function() return S.autoEnabled == true and not R.isR end)
 end
 rings()
 end
-local TriggerForceHide, UpdateInventoryUI, UpdateGenUI, UpdateDecodingUI, DoAutoUseItems, IsPickupBlocked, RunPickupBatch, goHome
-local IsGenCompleted, IsGenFinishedNow, DualGenSlotUsable, QuadGenSlotUsable, IsValidGenModel
+local hideRightNow, refreshBagText, refreshMachineText, refreshExtractingText, itemStep, pickupNotAllowed, collectBatch, returnToLift
+local machineFinished, machineJustFinished, doubleSideFree, fourSidedSideFree, looksLikeMachine
 local pad = {}
 function S.say(name, text, color)
     local l = ui[name]
     if not l then return end
-    SetLabelText(l, text)
-    if color then SetLabelColor(l, color) end
+    writeCaption(l, text)
+    if color then paintCaption(l, color) end
 end
 local function errands()
 local say = S.say
@@ -23047,29 +23047,29 @@ local function folders(name)
 end
 local function bodyOf(o) return _q.IsA(o, "BasePart") and o or (_q.IsA(o, "Model") and o.PrimaryPart) or _q.FindFirstChildWhichIsA(o, "BasePart", true) end
 local function promptOf(o) return _q.IsA(o, "ProximityPrompt") and o or _q.FindFirstChildWhichIsA(o, "ProximityPrompt", true) end
-function S.elevMoving() return S.elevEscapeBusy == true or S.elevGoBusy == true or S.machineFalling == true or S.elevHolds() == true end
-function S.shBusy() return S.shActive == true or S.shFleeing == true or S.shTweening == true or S.shExiting == true end
+function S.liftIsMoving() return S.elevEscapeBusy == true or S.elevGoBusy == true or S.machineFalling == true or S.waitsInLift() == true end
+function S.hideIsBusy() return S.shActive == true or S.shFleeing == true or S.shTweening == true or S.shExiting == true end
 local function warp(root, cf)
-    WaitForSafeHideRelease()
-    if S.elevMoving() or not root.Parent then return false end
-    S.icedRelay(root, cf.Position)
+    waitUntilUnhidden()
+    if S.liftIsMoving() or not root.Parent then return false end
+    S.crossIceInSteps(root, cf.Position)
     root.CFrame, root.AssemblyLinearVelocity = cf, Vector3.zero
     return true
 end
 
-function goHome(root, base)
-    if not base or R.ibb(base, root.Position) or S.onFakeFloor(root) or (root.Position - base.Position).Magnitude < K.baseSkip or tick() - (S.lastBaseTP or 0) < C.baseTpLoopCd then return end
+function returnToLift(root, base)
+    if not base or R.ibb(base, root.Position) or S.standsOnFalseFloor(root) or (root.Position - base.Position).Magnitude < K.baseSkip or tick() - (S.lastBaseTP or 0) < C.baseTpLoopCd then return end
     S.lastBaseTP = tick()
-    TeleportToBaseWithRetry(root, base)
+    warpHomeRetrying(root, base)
 end
-function TriggerForceHide()
+function hideRightNow()
     if S.forceHideActive or S.safeHide or S.shActive or not (S.autoEnabled and S.safeTp) then return end
     local least, most = C.seenHideMin or 10, C.seenHideMax or 15
     S.forceHideActive, S.forceHideUntil = true, tick() + least + math.random() * (most - least)
-    regSpawn(function()
+    noteTask(function()
         while tick() < S.forceHideUntil and S.autoEnabled and S.safeTp and not S.safeHide do
             local root, base = me(), R.fb()
-            if root and base and not R.ibb(base, root.Position) then pcall(TeleportToBaseWithRetry, root, base) end
+            if root and base and not R.ibb(base, root.Position) then pcall(warpHomeRetrying, root, base) end
             task.wait(0.5)
         end
         S.forceHideActive = false
@@ -23081,21 +23081,21 @@ S.Core.every("stop at floor", 0.5, function()
     S.floorStopActive = S.autoStopFloorEnabled == true and S.autoEnabled == true and f ~= nil and _q.IsA(f, "IntValue") and f.Value >= (S.autoStopFloor or 0)
     local root = me()
     if not S.floorStopActive or not floorOn() or not root then return end
-    if not S.safeHide then goHome(root, R.fb())
+    if not S.safeHide then returnToLift(root, R.fb())
     elseif S.shActive and not S.shExiting then S.shSeenUntil = math.max(S.shSeenUntil or 0, tick() + 2.5)
-    elseif not S.shExiting then S.safeHideEnter(root, 3, 15, "seen") end
+    elseif not S.shExiting then S.goIntoHiding(root, 3, 15, "seen") end
 end, function() return not R.isR end)
 
-function UpdateInventoryUI(inv)
+function refreshBagText(inv)
     local heals, tapes, stamina = inv.healingCount, R.gtc(), Prev.cuStamina
     for i, l in ipairs(ui.SlotLabels or {}) do
         local item = inv.slotData and inv.slotData[i]
         local empty = inv.noSlots and i == 1
-        SetLabelVisible(l, empty or (not inv.noSlots and item ~= nil))
-        if empty then SetLabelText(l, "No slots found."); SetLabelColor(l, Th.red)
+        showCaption(l, empty or (not inv.noSlots and item ~= nil))
+        if empty then writeCaption(l, "No slots found."); paintCaption(l, Th.red)
         elseif item then
-            SetLabelText(l, "Slot " .. i .. ": " .. S.itemDisplayName(item))
-            SetLabelColor(l, item == "None" and Th.mgray or K.healItemNames[item] and Th.green or Th.lgray)
+            writeCaption(l, "Slot " .. i .. ": " .. S.itemTitle(item))
+            paintCaption(l, item == "None" and Th.mgray or K.healItemNames[item] and Th.green or Th.lgray)
         end
     end
     local full = heals >= (C.maxHeals or 2)
@@ -23105,14 +23105,14 @@ function UpdateInventoryUI(inv)
     else say("staminaLbl", "Stamina: " .. math.floor(stamina), stamina <= C.staminaStopThreshold and Th.red or Th.purple) end
     return heals
 end
-function UpdateGenUI(gen)
+function refreshMachineText(gen)
     if not gen then
         for name, text in pairs({ genHalfLbl = "Gen Progress: N/A", genRestrictLbl = "Valve/JumperCable: N/A", valveLbl = "Valve: N/A", jumperLbl = "JumperCable: N/A", progActiveGenLbl = "Active Gen: None",
             progGenProgressLbl = "Progress: N/A", progValveStatLbl = "Valve: waiting", progJumperStatLbl = "JumperCable: waiting", progGenSafeLbl = "Gen Safe: N/A" }) do say(name, text, Th.mgray) end
         return false
     end
-    local have, need = GetCachedGenStats(gen)
-    local below, hers = need > 0 and have < need / 2, IsConnieGen(gen)
+    local have, need = rememberedMachineStats(gen)
+    local below, hers = need > 0 and have < need / 2, machineIsConnie(gen)
     local text = string.format("%d / %d (%.0f%%)", have, need, need > 0 and have / need * 100 or 0)
     local tone, small = need > 0 and not below and Th.green or Th.orange, below and Th.green or Th.mgray
     say("genHalfLbl", "Gen Progress: " .. text .. (hers and " ⚠ CONNIE" or ""), hers and Th.red or tone)
@@ -23129,18 +23129,18 @@ function UpdateGenUI(gen)
     end
     return below
 end
-function UpdateDecodingUI(gen, root, base, danger)
+function refreshExtractingText(gen, root, base, danger)
     if not ui.decGenLbl then return end
     local at = gen and _q.GetPivot(gen).Position
     local near = gen and { R.ggt(at) } or { 0, 0, 0 }
-    local hers = gen and IsConnieGen(gen)
+    local hers = gen and machineIsConnie(gen)
     say("decGenLbl", "Decoding: " .. (gen and gen.Name .. (hers and " ⚠" or "") or "None"), not gen and Th.mgray or hers and Th.red or Th.green)
     for i, l in ipairs({ { "decMonLbl", "Twisteds Nearby: ", Th.red }, { "decTenLbl", "Tendrils Nearby: ", Th.purple }, { "decBlotLbl", "Blot Hands Nearby: ", Th.pink } }) do
         say(l[1], l[2] .. (near[i] > 0 and "Yes ( " or "No ( ") .. near[i] .. " )", near[i] > 0 and l[3] or Th.mgray)
     end
     if not gen or not S.safeTp or S.safeHide then return end
-    local tendril, hand = IsTendrilNearGen(at)
-    if danger or hers or tendril or hand or IsCachedMonsterNearPosition(at, C.genApproachClearRadius, true, false) then goHome(root, base) end
+    local tendril, hand = tendrilAtMachine(at)
+    if danger or hers or tendril or hand or twistedAtSpot(at, C.genApproachClearRadius, true, false) then returnToLift(root, base) end
 end
 
 S.slotBusy, S.slotLast = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
@@ -23170,7 +23170,7 @@ local function veeRemoteOn()
     end
     return false
 end
-function DoAutoUseItems(gen, _, danger, ch)
+function itemStep(gen, _, danger, ch)
     if not S.autoUseItems then return end
     local hum, now, used = _q.FindFirstChildWhichIsA(ch, "Humanoid"), tick(), {}
     local function use(slot)
@@ -23188,7 +23188,7 @@ function DoAutoUseItems(gen, _, danger, ch)
     for _, i in ipairs(R.ic) do
         local tool = R.ghr[i.name] and (i.extracting or i.always)
         local ok = not i.ignore and not (i.heal and not i.always)
-        if ok and tool then ok = on and gen ~= nil and GetGenBelowHalfDirect(gen) and now - S.lastDecodingUse >= C.decodingUseDelay and not veeRemoteOn() end
+        if ok and tool then ok = on and gen ~= nil and machineUnderHalf(gen) and now - S.lastDecodingUse >= C.decodingUseDelay and not veeRemoteOn() end
         if ok then
             if i.name == "AlarmClock" and i.always then ok = on and not (lift and _q.IsA(lift, "BoolValue") and lift.Value)
             elseif not i.always then
@@ -23203,7 +23203,7 @@ function DoAutoUseItems(gen, _, danger, ch)
             end
         end
     end
-    local name = used[1] and S.itemDisplayName(used[1]) or "None"
+    local name = used[1] and S.itemTitle(used[1]) or "None"
     say("autoUseLbl", "- Item Used: " .. name .. (#used > 1 and " +" .. #used - 1 or ""), used[1] and Th.green or Th.mgray)
     say("progLastItemUsedLbl", "Last Item Used: " .. name, used[1] and Th.green or Th.mgray)
 end
@@ -23225,12 +23225,12 @@ do
         since = since or tick()
         local gen = R.gag()
         if not gen then S.sip(s); return end
-        if not S.autoEnabled or tick() - since < S.SIP_HOLD or tick() - letGoT < 4 or treadmill(gen) or IsPanicActive() or R.gcc() > 0 then return end
+        if not S.autoEnabled or tick() - since < S.SIP_HOLD or tick() - letGoT < 4 or treadmill(gen) or panicRunning() or R.gcc() > 0 then return end
         local at = _q.GetPivot(gen).Position
-        if IsCachedMonsterNearPosition(at, 45, true, false) or S.pumpkinThreat(at, 45) or S.elevTenNear(at) then return end
+        if twistedAtSpot(at, 45, true, false) or S.dangerFromPumpkin(at, 45) or S.tendrilAtLift(at) then return end
         letGoT = tick()
         S.pillowUntil = tick() + 2.5
-        S.stopDecodeNow()
+        S.quitMachineNow()
         local till, item = tick() + 0.5, s.Value
         while tick() < till and not S.sip(s) do task.wait() end
         till = tick() + 0.7
@@ -23245,9 +23245,9 @@ local function closeGround()
     for p in pairs(opened) do if p.Parent then p.CanCollide = true end end
     table.clear(opened)
 end
-function S.underPos(at)
+function S.belowFloorSpot(at)
     local y = at.Y - K.padBelow + 1.75
-    if S.icedOver() then y = math.min(math.max(y, S.skate.lowest()), at.Y + 3) end
+    if S.floorIsFrozen() then y = math.min(math.max(y, S.skate.lowest()), at.Y + 3) end
     return Vector3.new(at.X, y, at.Z)
 end
 local function ground(at)
@@ -23257,7 +23257,7 @@ local function ground(at)
         p.Name, p.Size, p.Transparency, p.Anchored, p.CastShadow = K.padName, Vector3.new(8, 0.5, 8), 1, true, false
         pad.pad = p
     end
-    p.CFrame, p.Parent = CFrame.new(S.underPos(at) - Vector3.new(0, 1.75, 0)), workspace
+    p.CFrame, p.Parent = CFrame.new(S.belowFloorSpot(at) - Vector3.new(0, 1.75, 0)), workspace
     local skip = { p }
     for _, q in ipairs(Plrs:GetPlayers()) do skip[#skip + 1] = q.Character end
     for _, name in ipairs({ "Elevators", "FakeElevator", _G.IGP }) do skip[#skip + 1] = _q.FindFirstChild(workspace, name) end
@@ -23267,11 +23267,11 @@ local function ground(at)
     local hit = _q.Raycast(workspace, at - Vector3.new(0, 0.1, 0), Vector3.new(0, -K.padBelow, 0), rp)
     if hit and _q.IsA(hit.Instance, "BasePart") and hit.Instance.CanCollide then opened[hit.Instance] = true; hit.Instance.CanCollide = false end
 end
-function S.underAt(root, at)
-    local to = S.underPos(at)
+function S.belowFloorAt(root, at)
+    local to = S.belowFloorSpot(at)
     ground(at)
-    if (S.giftHolding or not S.elevMoving()) and not S.escapeNow() and (root.Position - to).Magnitude > 3 then
-        S.icedRelay(root, to)
+    if (S.giftHolding or not S.liftIsMoving()) and not S.getAwayNow() and (root.Position - to).Magnitude > 3 then
+        S.crossIceInSteps(root, to)
         root.CFrame, root.AssemblyLinearVelocity = CFrame.new(to), Vector3.zero
     end
     return to
@@ -23298,27 +23298,27 @@ local function ghost()
     if plr.Character then task.spawn(pcall, nCBypass, plr.Character) end
     return true
 end
-function S.underBegin()
+function S.goBelowFloor()
     local root, hum = me()
     return { ghost = ghost(), back = root and freeze(root, hum) }
 end
-function S.underEnd(u)
+function S.comeBackUp(u)
     if not u then return end
     if u.back then pcall(u.back) end
     closeGround()
-    if u.ghost and nc.pickupOwned then S.ncPickupOff() end
+    if u.ghost and nc.pickupOwned then S.ghostWalkOffForPickup() end
 end
 S.itemWait = setmetatable({}, { __mode = "k" })
 S.itemTries = setmetatable({}, { __mode = "k" })
-function S.pickableItems()
+function S.itemsWorthTaking()
     local out = {}
-    for _, i in ipairs(not S.panicLate() and R.gai() or {}) do
+    for _, i in ipairs(not S.panicAlmostOver() and R.gai() or {}) do
         if i.Name ~= "FakeCapsule" and not S.itemTries[i] and (S.itemWait[i] or 0) < tick() then out[#out + 1] = i end
     end
     return out
 end
-function IsPickupBlocked()
-    return S.panicLate() or S.elevHolds() or IsInChaseClearWait() or (not IsPanicActive() and tick() - S.lastGenT < K.postCompW) or S.pickupFloorBlocked()
+function pickupNotAllowed()
+    return S.panicAlmostOver() or S.waitsInLift() or waitingAfterChase() or (not panicRunning() and tick() - S.lastGenT < K.postCompW) or S.floorForbidsPickup()
 end
 local SW = { REACH = 5.6, LOW = 1.75, STOP_T = 0.12, stay = 0.15, STAY_MIN = 0.08, STAY_MAX = 0.3, PUSHED = 2, trip = 0.15, slowUntil = 0 }
 S.Sweep = SW
@@ -23358,7 +23358,7 @@ function SW.pick(items, free, hurt)
     return out
 end
 local function within(list, spot)
-    local from, set, sum = S.underPos(spot), {}, 0
+    local from, set, sum = S.belowFloorSpot(spot), {}, 0
     for _, e in ipairs(list) do if (e.at - from).Magnitude <= SW.REACH then set[#set + 1] = e; sum += e.worth end end
     return set, sum
 end
@@ -23395,25 +23395,25 @@ local function grab(root, spot, items, quick)
     local todo = {}
     for _, i in ipairs(items) do
         local body = bodyOf(i)
-        if body and not S.itemTries[i] and i.Name ~= "FakeCapsule" and (S.FULL_SLOT_OK[i.Name] or not IsInventoryFull()) and not (_q.FindFirstAncestor(i, "DyleMap") and not K.dylemapAllowedItems[i.Name]) then
+        if body and not S.itemTries[i] and i.Name ~= "FakeCapsule" and (S.FULL_SLOT_OK[i.Name] or not bagIsFull()) and not (_q.FindFirstAncestor(i, "DyleMap") and not K.dylemapAllowedItems[i.Name]) then
             todo[#todo + 1] = { item = i, body = body, fire = 0 }
         end
     end
     if #todo == 0 then return 0 end
-    local margin, to = IsPanicActive() and 6 or 4, S.underPos(spot)
+    local margin, to = panicRunning() and 6 or 4, S.belowFloorSpot(spot)
     local function risky()
-        return S.escapeNow() or S.elevMoving() or (S.pillowPrioUntil or 0) > tick() or S.shActive or S.shTwistedNear(spot, margin, true) or S.shTwistedNear(to, margin, true) or S.attackPartNear(to, S.ATTACK_AVOID_R) or not root.Parent
+        return S.getAwayNow() or S.liftIsMoving() or (S.pillowPrioUntil or 0) > tick() or S.shActive or S.hideTwistedWithin(spot, margin, true) or S.hideTwistedWithin(to, margin, true) or S.attackPartAt(to, S.ATTACK_AVOID_R) or not root.Parent
     end
     if risky() then S.pickupThreatSkipT = tick(); return 0, "threat" end
-    S.underAt(root, spot)
+    S.belowFloorAt(root, spot)
     local start, got, cut = tick(), 0, false
     local till = quick and start + SW.stay or start + K.settleT + K.pickupGiveUpT
     repeat
         cut = risky()
         if cut then break end
-        if S.icedOver() and S.skate.putBack(start) then cut = true; break end
+        if S.floorIsFrozen() and S.skate.putBack(start) then cut = true; break end
         if (root.Position - to).Magnitude > 6 then SW.slowUntil = tick() + SW.PUSHED end
-        S.underAt(root, spot)
+        S.belowFloorAt(root, spot)
         for n = #todo, 1, -1 do
             local t = todo[n]
             if not (t.item.Parent and t.body.Parent) then
@@ -23427,14 +23427,14 @@ local function grab(root, spot, items, quick)
         end
         if #todo > 0 then rs.Heartbeat:Wait() end
     until #todo == 0 or tick() >= till or tick() >= start + 2.5
-    if not cut and not quick then for _, t in ipairs(todo) do if S.FULL_SLOT_OK[t.item.Name] or not IsInventoryFull() then S.itemTries[t.item] = true end end end
+    if not cut and not quick then for _, t in ipairs(todo) do if S.FULL_SLOT_OK[t.item.Name] or not bagIsFull() then S.itemTries[t.item] = true end end end
     return got, cut and "threat" or nil
 end
 local function sweepAll(root, hum)
     local asked, visits = {}, {}
     local begin = tick()
     while tick() - begin < 15 do
-        if not (S.pickupEnabled and S.autoEnabled) or S.ichBusy() or (S.pillowPrioUntil or 0) > tick() or S.shActive or (S.dessaClaimT or 0) > tick() or R.gag() or GetDangerState() or IsPickupBlocked() or S.elevMoving() or S.attackPartNear(root.Position, S.ATTACK_AVOID_R) then return end
+        if not (S.pickupEnabled and S.autoEnabled) or S.ichorTripBusy() or (S.pillowPrioUntil or 0) > tick() or S.shActive or (S.dessaClaimT or 0) > tick() or R.gag() or dangerLevel() or pickupNotAllowed() or S.liftIsMoving() or S.attackPartAt(root.Position, S.ATTACK_AVOID_R) then return end
         local open, lying = 0, {}
         for i, a in pairs(asked) do
             if not i.Parent then
@@ -23452,9 +23452,9 @@ local function sweepAll(root, hum)
                 if visits[i] >= 3 then S.itemTries[i] = true end
             elseif a.slot then open += 1 end
         end
-        for _, i in ipairs(S.pickableItems()) do if not asked[i] then lying[#lying + 1] = i end end
+        for _, i in ipairs(S.itemsWorthTaking()) do if not asked[i] then lying[#lying + 1] = i end end
         local list = SW.pick(lying, math.max(0, SW.free() - open), hum.Health < hum.MaxHealth)
-        local budget = (IsPanicActive() and S.PICKUP_PANIC_WINDOW - S.puPanicUsed) or S.PICKUP_SH_WINDOW - S.puUsed
+        local budget = (panicRunning() and S.PICKUP_PANIC_WINDOW - S.puPanicUsed) or S.PICKUP_SH_WINDOW - S.puUsed
         SW.now = SW.stops(list)
         local stop = SW.nextStop(SW.now, root.Position, budget)
         if stop then
@@ -23472,12 +23472,12 @@ local function sweepAll(root, hum)
     end
 end
 local function batch(root)
-    if #S.pickableItems() == 0 then
-        if nc.enabled and nc.pickupOwned then S.ncPickupOff() end
+    if #S.itemsWorthTaking() == 0 then
+        if nc.enabled and nc.pickupOwned then S.ghostWalkOffForPickup() end
         return
     end
     local _, hum = me()
-    if not hum or S.shActive or S.ichBusy() or (S.dessaClaimT or 0) > tick() or S.elevHolds(root) then return end
+    if not hum or S.shActive or S.ichorTripBusy() or (S.dessaClaimT or 0) > tick() or S.waitsInLift(root) then return end
     local from = root.CFrame
     S.pickingUp = true
     ghost()
@@ -23488,20 +23488,20 @@ local function batch(root)
     closeGround()
     S.pickingUp = false
     if not ok then S.Core.report("sweep", err) end
-    if nc.pickupOwned and (not (S.pickupEnabled and S.autoEnabled) or #S.pickableItems() == 0) then S.ncPickupOff() end
+    if nc.pickupOwned and (not (S.pickupEnabled and S.autoEnabled) or #S.itemsWorthTaking() == 0) then S.ghostWalkOffForPickup() end
     if not root.Parent then return end
     if not (S.pickupEnabled and S.autoEnabled) then warp(root, from); return end
-    if IsPanicActive() or S.shBusy() or S.escapeNow() or not floorOn() then return end
-    if S.icedOver() then S.icedHop(root); return end
+    if panicRunning() or S.hideIsBusy() or S.getAwayNow() or not floorOn() then return end
+    if S.floorIsFrozen() then S.hopOverIce(root); return end
     for _, g in ipairs(Cache.genList) do if S.genFree(g) then return end end
-    TeleportToElevOrEmergencyBase(root)
+    warpHomeOrBackup(root)
 end
 do
     local Move = S.Core.Move
-    Move.other("safe hide", Move.PRIO.hide, S.shBusy)
-    Move.other("elevator", Move.PRIO.escape, S.elevMoving)
-    function RunPickupBatch(root)
-        if tick() - (S.genClaimT or -10) < 2.5 and Cache.lastPositionedFarm and not IsPanicActive() then return end
+    Move.other("safe hide", Move.PRIO.hide, S.hideIsBusy)
+    Move.other("elevator", Move.PRIO.escape, S.liftIsMoving)
+    function collectBatch(root)
+        if tick() - (S.genClaimT or -10) < 2.5 and Cache.lastPositionedFarm and not panicRunning() then return end
         local turn = Move.acquire("pickup", Move.PRIO.pickup, 60)
         if not turn then return end
         local ok, err = pcall(batch, root)
@@ -23511,24 +23511,24 @@ do
 end
 S.pickingUp = false
 local function occupied() return S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy or (S.pillowUntil or 0) > tick() end
-local function meeting() return S.autoEncounter and S.trigOk("encounter") and _G.AE ~= nil and _G.AE.busy ~= nil and _G.AE.busy() end
+local function meeting() return S.autoEncounter and S.ruleAllows("encounter") and _G.AE ~= nil and _G.AE.busy ~= nil and _G.AE.busy() end
 local pickT = 0
 S.Core.every("pickups", 0.05, function()
     local on = floorOn()
-    if tick() - pickT < (on and 0.15 or 0.3) and not S.pickupNow and not (on and IsPanicActive() and tick() - pickT > 0.05) then return end
+    if tick() - pickT < (on and 0.15 or 0.3) and not S.pickupNow and not (on and panicRunning() and tick() - pickT > 0.05) then return end
     pickT, S.pickupNow = tick(), false
-    if occupied() or meeting() or R.gag() or S.totPending() or GetDangerState() or IsPickupBlocked() then return end
+    if occupied() or meeting() or R.gag() or S.treatWaiting() or dangerLevel() or pickupNotAllowed() then return end
     local root = me()
-    if not root or S.attackPartNear(root.Position, S.ATTACK_AVOID_R) then return end
-    for _, i in ipairs(S.pickableItems()) do
-        if S.FULL_SLOT_OK[i.Name] or not IsInventoryFull() then RunPickupBatch(root); return end
+    if not root or S.attackPartAt(root.Position, S.ATTACK_AVOID_R) then return end
+    for _, i in ipairs(S.itemsWorthTaking()) do
+        if S.FULL_SLOT_OK[i.Name] or not bagIsFull() then collectBatch(root); return end
     end
 end, function() return S.pickupEnabled == true and S.autoEnabled == true end)
 local closeT
 S.Core.every("too close", 0.1, function()
     local root = me()
     local near = false
-    if root and floorOn() and not (R.gag() or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy or S.shTeleporting or S.shActive or S.pickingUp or S.distractBusy or S.encounterActive or S.frontBusy or IsPanicActive() or S.onFakeFloor(root)) then
+    if root and floorOn() and not (R.gag() or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy or S.shTeleporting or S.shActive or S.pickingUp or S.distractBusy or S.encounterActive or S.frontBusy or panicRunning() or S.standsOnFalseFloor(root)) then
         for _, e in ipairs(Cache.monsterPositions) do
             local p = e.livePart and e.livePart.Parent and e.livePart.Position or e.pos
             if e.farmEligible and math.abs(p.Y - root.Position.Y) < 8 and (p - root.Position).Magnitude < 14 then near = true; break end
@@ -23538,13 +23538,13 @@ S.Core.every("too close", 0.1, function()
     closeT = closeT or tick()
     if tick() - closeT < 0.25 then return end
     closeT = tick() + 0.75
-    if S.icedOver() then S.icedHop(root) else
-        local base = FindFakeElevatorBasePart()
-        if base then regSpawn(function() S.elevGo(root, CFrame.new(base.Position + Vector3.new(0, 3, 0))) end) end
+    if S.floorIsFrozen() then S.hopOverIce(root) else
+        local base = falseLiftFloor()
+        if base then noteTask(function() S.rideToLift(root, CFrame.new(base.Position + Vector3.new(0, 3, 0))) end) end
     end
 end, function() return S.autoEnabled == true and S.safeHide == true and not R.isR end)
 S.Core.every("walls again", 0.2, function()
-    if not (S.pickupEnabled and S.autoEnabled and (S.pickingUp or #S.pickableItems() > 0)) then S.ncPickupOff() end
+    if not (S.pickupEnabled and S.autoEnabled and (S.pickingUp or #S.itemsWorthTaking() > 0)) then S.ghostWalkOffForPickup() end
 end, function() return nc.enabled == true and nc.pickupOwned == true and not R.isR end)
 S.Core.every("leftover forces", 1, function()
     local root, hum = me()
@@ -23562,32 +23562,32 @@ S.Core.every("leftover forces", 1, function()
 end, function() return not (R.isR or S.pickingUp or S.presentBusy or S.shActive or S.shTweening or fs.flying) end)
 S.Core.every("idle", 1, function()
     local root = me()
-    if not root or not floorOn() or S.pickingUp or occupied() or R.gag() or S.ichBusy() or (Cache.lastPositionedFarm and Cache.lastPositionedFarm.Parent)
-        or tick() - (S.lastFarmTeleport or 0) < 3 or GetDangerState() or IsPanicActive() or IsInChaseClearWait() then return end
-    if S.pickupEnabled and not IsPickupBlocked() and #S.pickableItems() > 0 then return end
-    goHome(root, R.fb())
+    if not root or not floorOn() or S.pickingUp or occupied() or R.gag() or S.ichorTripBusy() or (Cache.lastPositionedFarm and Cache.lastPositionedFarm.Parent)
+        or tick() - (S.lastFarmTeleport or 0) < 3 or dangerLevel() or panicRunning() or waitingAfterChase() then return end
+    if S.pickupEnabled and not pickupNotAllowed() and #S.itemsWorthTaking() > 0 then return end
+    returnToLift(root, R.fb())
 end, function() return S.autoEnabled == true and not R.isR end)
 
-function IsGenCompleted(g)
+function machineFinished(g)
     if not (g and g.Parent) then return false end
-    local _, _, done = GetCachedGenStats(g)
+    local _, _, done = rememberedMachineStats(g)
     return done
 end
-function IsGenFinishedNow(g)
+function machineJustFinished(g)
     if not (g and g.Parent) then return false end
-    local _, _, done = GetCachedGenStats(g)
+    local _, _, done = rememberedMachineStats(g)
     return done == true
 end
-function DualGenSlotUsable(g)
-    local side = GetDualGenSlotForPlayer(g)
+function doubleSideFree(g)
+    local side = doubleSideOf(g)
     if side == nil then return nil end
     return side == "mirror"
 end
-function QuadGenSlotUsable(g) return S.genSlotIndex(g) ~= nil or nil end
-function IsValidGenModel(g)
+function fourSidedSideFree(g) return S.machineSideNumber(g) ~= nil or nil end
+function looksLikeMachine(g)
     if not (g and g.Parent) then return false end
     local n = g.Name
-    return n == "Generator" or IsDualGen(n) or IsQuadGen(n) or n:find("^TheCenter_R%d+_%d+$") ~= nil or n:find("^TrickOrTreatGen") ~= nil
+    return n == "Generator" or isDoubleMachine(n) or isFourSided(n) or n:find("^TheCenter_R%d+_%d+$") ~= nil or n:find("^TrickOrTreatGen") ~= nil
 end
 
 local A, manual = {}, false
@@ -23614,8 +23614,8 @@ local function closest(list, at, posOf)
     return list
 end
 local function calm(prio)
-    return not (manual or S.pickingUp or occupied() or S.elevMoving() or (R.gag() and not S.eventPrioOn()) or (IsPanicActive() and not prio) or IsInChaseClearWait() or GetDangerState()
-        or R.idso() or R.icv() or (S.dessaClaimT or 0) > tick())
+    return not (manual or S.pickingUp or occupied() or S.liftIsMoving() or (R.gag() and not S.eventFirstEnabled()) or (panicRunning() and not prio) or waitingAfterChase() or dangerLevel()
+        or R.isStoreOpen() or R.icv() or (S.dessaClaimT or 0) > tick())
 end
 local function lay(kind)
     local out = {}
@@ -23646,7 +23646,7 @@ local function pickAll(kind)
             task.wait(K.pickupItemGap)
         end
         closeGround()
-        if ours and nc.pickupOwned then S.ncPickupOff() end
+        if ours and nc.pickupOwned then S.ghostWalkOffForPickup() end
         return got
     end)
     if n then tell(n > 0 and "Picked up " .. n .. (n == 1 and " item." or " items.") or "Couldn't pick anything up.", n > 0) end
@@ -23669,10 +23669,10 @@ end
 local function touch(piece)
     tried[piece] = tick()
     local at = bodyOf(piece).Position
-    if IsCachedMonsterNearPosition(at, K.monSkipR, false, true) then return false end
+    if twistedAtSpot(at, K.monSkipR, false, true) then return false end
     for _ = 1, 6 do
         local root = me()
-        if not piece.Parent or not root or S.escapeNow() then break end
+        if not piece.Parent or not root or S.getAwayNow() then break end
         if (root.Position - at).Magnitude > 6 and not warp(root, CFrame.new(at)) then break end
         local n = 0
         for _, p in ipairs(_q.IsA(piece, "BasePart") and { piece } or _q.GetDescendants(piece)) do
@@ -23684,17 +23684,17 @@ local function touch(piece)
 end
 S.Core.every("collectibles", 0.4, function()
     local rule = S.autoTrig and S.autoTrig.collect
-    if not S.trigOk("collect") or S.panicLate() or not floorOn() or S.pickupFloorBlocked(true) or S.ichBusy() or not calm(rule and (rule.always or rule.panic)) then return end
+    if not S.ruleAllows("collect") or S.panicAlmostOver() or not floorOn() or S.floorForbidsPickup(true) or S.ichorTripBusy() or not calm(rule and (rule.always or rule.panic)) then return end
     local piece = nextPiece()
     if not piece then return end
     trip("collectBusy", function()
-        if S.eventPrioOn() then S.stopDecodeNow() end
+        if S.eventFirstEnabled() then S.quitMachineNow() end
         touch(piece)
     end)
 end, function() return S.autoCollect == true and S.autoEnabled == true and not R.isR end)
 
 local knocks = setmetatable({}, { __mode = "k" })
-function A.findAllTot()
+function A.seekTreats()
     local out = {}
     for _, f in ipairs(folders("TrickOrTreatDoors")) do
         for _, d in ipairs(_q.GetDescendants(f)) do
@@ -23709,14 +23709,14 @@ local function openDoor(e)
     local k = knocks[e.pp]
     return e.pp.Parent ~= nil and e.pp.Enabled ~= false and (not k or (tick() - k.t >= 8 and k.n < 3))
 end
-function A.totMark(p, done) knocks[p] = { n = done and 99 or (knocks[p] and knocks[p].n or 0) + 1, t = tick() } end
-function A.totUnsafe()
+function A.treatNote(p, done) knocks[p] = { n = done and 99 or (knocks[p] and knocks[p].n or 0) + 1, t = tick() } end
+function A.treatTooRisky()
     local root = me()
-    return S.seenNow() or (root ~= nil and IsCachedMonsterNearPosition(root.Position, K.totNearMeR, false, true))
+    return S.isSeenNow() or (root ~= nil and twistedAtSpot(root.Position, K.totNearMeR, false, true))
 end
-function A.findTot(filter)
+function A.seekTreat(filter)
     local root, list = me(), {}
-    for _, e in ipairs(root and A.findAllTot() or {}) do if openDoor(e) and (not filter or filter(e)) then list[#list + 1] = e end end
+    for _, e in ipairs(root and A.seekTreats() or {}) do if openDoor(e) and (not filter or filter(e)) then list[#list + 1] = e end end
     local e = closest(list, root and root.Position, function(x) return x.att.WorldPosition end)[1]
     if e then return e.pp, e.ground, e.att, e.door end
     return nil
@@ -23726,7 +23726,7 @@ local function knock(e)
     for _ = 1, 6 do
         local root = me()
         if not e.pp.Parent or e.pp.Enabled == false then return true end
-        if not root or S.escapeNow() then return false end
+        if not root or S.getAwayNow() then return false end
         if (root.Position - at).Magnitude > 6 and not (S.shDetClear(at) and warp(root, CFrame.new(at + Vector3.new(0, 3, 0)))) then return false end
         fireOnePrompt(e.pp)
         for _ = 1, 6 do if e.pp.Parent and e.pp.Enabled ~= false then task.wait(0.05) end end
@@ -23734,23 +23734,23 @@ local function knock(e)
     return not e.pp.Parent or e.pp.Enabled == false
 end
 local function doors(byHand)
-    local all, list, near = A.findAllTot(), {}, 0
+    local all, list, near = A.seekTreats(), {}, 0
     for _, e in ipairs(all) do if e.pp.Enabled ~= false and (byHand or openDoor(e)) then list[#list + 1] = e end end
     if #list == 0 then
         if byHand then tell(#all == 0 and "No Trick or Treat door found" or "Trick or Treat already used") end
         return
     end
     local n = trip("totBusy", function(home)
-        if not byHand and S.eventPrioOn() then S.stopDecodeNow() end
+        if not byHand and S.eventFirstEnabled() then S.quitMachineNow() end
         local got = 0
         for _, e in ipairs(closest(list, home.Position, function(x) return x.att.WorldPosition end)) do
-            if not byHand and (A.totUnsafe() or GetDangerState() or (S.dessaClaimT or 0) > tick()) then break end
+            if not byHand and (A.treatTooRisky() or dangerLevel() or (S.dessaClaimT or 0) > tick()) then break end
             local at = e.att.WorldPosition
-            if IsCachedMonsterNearPosition(at, K.monSkipR, false, true) or not S.shDetClear(at) then near += 1; tried[e.pp] = tick()
+            if twistedAtSpot(at, K.monSkipR, false, true) or not S.shDetClear(at) then near += 1; tried[e.pp] = tick()
             else
                 local done = knock(e)
-                if not done and S.elevMoving() then break end
-                A.totMark(e.pp, done)
+                if not done and S.liftIsMoving() then break end
+                A.treatNote(e.pp, done)
                 if done then got += 1 end
             end
         end
@@ -23758,19 +23758,19 @@ local function doors(byHand)
     end) or 0
     if byHand then tell(n > 0 and "Trick or Treat done (" .. n .. " of " .. #all .. ")." or near > 0 and "A twisted is near the door" or "Trick or Treat didn't register.", n > 0) end
 end
-function S.totPending()
-    if R.isR or not (S.autoTrickTreat and S.autoEnabled and S.trigOk("trick")) then return false end
-    return S.totBusy == true or (not IsPanicActive() and not GetDangerState() and not A.totUnsafe() and A.findTot() ~= nil)
+function S.treatWaiting()
+    if R.isR or not (S.autoTrickTreat and S.autoEnabled and S.ruleAllows("trick")) then return false end
+    return S.totBusy == true or (not panicRunning() and not dangerLevel() and not A.treatTooRisky() and A.seekTreat() ~= nil)
 end
 S.Core.every("trick or treat", 0.3, function()
-    if S.trigOk("trick") and calm() and not A.totUnsafe() and A.findTot(function(e) return tick() - (tried[e.pp] or -9) > 2 end) then doors(false) end
+    if S.ruleAllows("trick") and calm() and not A.treatTooRisky() and A.seekTreat(function(e) return tick() - (tried[e.pp] or -9) > 2 end) then doors(false) end
 end, function() return S.autoTrickTreat == true and S.autoEnabled == true and not R.isR end)
 
 local missed = setmetatable({}, { __mode = "k" })
 S.Core.every("treat pumpkins", 0.4, function()
     local function gone(p) return not p.Parent or _q.GetAttribute(p, "TreatPumpkinCollectedBy") ~= nil end
-    local function risky(at) return IsCachedMonsterNearPosition(at, 50, false, false) or S.seenNow() end
-    local function mayGo() return not S.panicLate() and (S.eventPrioOn() or not (R.IDec() or S.shDecodingGen())) end
+    local function risky(at) return twistedAtSpot(at, 50, false, false) or S.isSeenNow() end
+    local function mayGo() return not S.panicAlmostOver() and (S.eventFirstEnabled() or not (R.amExtracting() or S.hideCurrentMachine())) end
     local root = me()
     if not root or manual or S.pickingUp or S.frontBusy or S.collectBusy or S.gigiBusy or S.totBusy or not mayGo() or risky(root.Position) then return end
     local list, now = {}, workspace:GetServerTimeNow()
@@ -23780,7 +23780,7 @@ S.Core.every("treat pumpkins", 0.4, function()
     end
     if #list == 0 then return end
     trip("pumpkinBusy", function(home)
-        if S.eventPrioOn() then S.stopDecodeNow() end
+        if S.eventFirstEnabled() then S.quitMachineNow() end
         for _, p in ipairs(closest(list, home.Position, function(x) return _q.GetPivot(x).Position end)) do
             local r = me()
             if not r or not (S.autoPumpkins and S.autoEnabled and mayGo()) or risky(r.Position) then return end
@@ -23796,14 +23796,14 @@ end, function() return S.autoPumpkins == true and S.autoEnabled == true and not 
 
 local function toMachine(which, done)
     local root, list = me(), {}
-    for _, e in ipairs(root and R.gcrg() or {}) do
+    for _, e in ipairs(root and R.currentHall() or {}) do
         local g = e.gen
-        if g and IsValidGenModel(g) and (done == nil or IsGenCompleted(g) == done) then list[#list + 1] = g end
+        if g and looksLikeMachine(g) and (done == nil or machineFinished(g) == done) then list[#list + 1] = g end
     end
     if #list == 0 then tell(done == nil and "No machines found." or done and "No Completed machines found." or "No Incomplete machines found."); return end
     closest(list, root.Position, function(g) return _q.GetPivot(g).Position end)
     if which == "random" and #list > 1 and (_q.GetPivot(list[1]).Position - root.Position).Magnitude <= 8 then table.remove(list, 1) end
-    TeleportToGenSimple(root, which == "near" and list[1] or which == "far" and list[#list] or list[math.random(#list)], false, true)
+    warpToMachine(root, which == "near" and list[1] or which == "far" and list[#list] or list[math.random(#list)], false, true)
 end
 local function toLift(fake)
     local root = me()
@@ -23824,7 +23824,7 @@ function A.run(kind)
     if S.autoEnabled then tell("Turn off AutoFarm first!"); return end
     if kind == "encounter" then if A.encounter then A.encounter() end return end
     manual = true
-    regSpawn(function()
+    noteTask(function()
         pcall(function()
             if kind == "trickortreat" then doors(true)
             elseif kind ~= "collectibles" then pickAll(kind)
@@ -23851,7 +23851,7 @@ S.Core.every("climb the tree", 0.5, function()
     local tower = _q.FindFirstChild(workspace, "IceClimbTower")
     local top = tower and _q.FindFirstChild(tower, "Summit", true)
     local root = me()
-    if not (top and root) or not floorOn() or IsPanicActive() or root.Position.Y < top.Position.Y - 320 or root.Position.Y > top.Position.Y + 40 then return end
+    if not (top and root) or not floorOn() or panicRunning() or root.Position.Y < top.Position.Y - 320 or root.Position.Y > top.Position.Y + 40 then return end
     S.collectBusy, S.farmWhy = true, "climbing the tree"
     pcall(function()
         local steps = {}
@@ -23863,7 +23863,7 @@ S.Core.every("climb the tree", 0.5, function()
         steps[#steps + 1] = top
         for _, p in ipairs(steps) do
             local r = me()
-            if not (r and p.Parent and S.autoEnabled and floorOn()) or IsPanicActive() then return end
+            if not (r and p.Parent and S.autoEnabled and floorOn()) or panicRunning() then return end
             r.CFrame, r.AssemblyLinearVelocity = CFrame.new(p.Position + Vector3.new(0, p.Size.Y / 2 + 3.2, 0)), Vector3.zero
             task.wait(0.45)
         end
@@ -23901,10 +23901,10 @@ local function razzleNear(p)
 end
 local function gigiOk(hoard, prompt, wants)
     local at, n = _q.GetPivot(hoard).Position, _q.GetAttribute(hoard, "HoardCount")
-    local ten, hand = IsTendrilNearGen(at)
-    if not (hoard.Parent and prompt.Parent) or not floorOn() or R.gag() or IsPanicActive() or GetDangerState() or (S.dessaClaimT or 0) > tick() or IsInventoryFull() or S.elevMoving()
+    local ten, hand = tendrilAtMachine(at)
+    if not (hoard.Parent and prompt.Parent) or not floorOn() or R.gag() or panicRunning() or dangerLevel() or (S.dessaClaimT or 0) > tick() or bagIsFull() or S.liftIsMoving()
         or (type(n) == "number" and n >= 30) or ten or hand or razzleNear(at) then return false end
-    if IsCachedMonsterNearPosition(at, K.monSkipR, false, true) then gigiT = tick() + 5; return false end
+    if twistedAtSpot(at, K.monSkipR, false, true) then gigiT = tick() + 5; return false end
     for _, b in ipairs(balls(hoard)) do if wants[b.item] then return true end end
     return false
 end
@@ -23913,7 +23913,7 @@ S.Core.every("gigi", 0.25, function()
     local holder = hoard and _q.FindFirstChild(hoard, "Prompt")
     local prompt = holder and promptOf(holder)
     local root, wants = me(), {}
-    if not (prompt and root) or tick() < gigiT or S.pickingUp or IsInChaseClearWait() or R.idso() or R.icv() or meeting() then return end
+    if not (prompt and root) or tick() < gigiT or S.pickingUp or waitingAfterChase() or R.isStoreOpen() or R.icv() or meeting() then return end
     for _, g in ipairs(R.gigiWL or {}) do if g.whitelisted then wants[g.name] = true end end
     local function capsule(but)
         for _, c in ipairs(_q.GetChildren(folder)) do if wants[c.Name] and _q.FindFirstChild(c, "Capsule") and not (but and but[c]) then return c.Name end end
@@ -23927,7 +23927,7 @@ S.Core.every("gigi", 0.25, function()
     for _, c in ipairs(_q.GetChildren(folder)) do before[c] = true end
     S.gigiBusy = true
     pcall(function()
-        while S.autoGigiClaw and S.autoEnabled and gigiOk(hoard, prompt, wants) and not S.escapeNow() do
+        while S.autoGigiClaw and S.autoEnabled and gigiOk(hoard, prompt, wants) and not S.getAwayNow() do
             got = capsule(before)
             root = me()
             if got or not root or ((root.Position - stand.Position).Magnitude > 6 and not warp(root, stand)) then return end
@@ -24044,7 +24044,7 @@ overlay("starPillows", {
 })
 overlay("gigiMachine", { color = rgb(139, 0, 0), ink = rgb(255, 60, 60), up = 5, find = function() return { (hoardOf()) } end, text = function(h)
     local names = {}
-    for i, b in ipairs(balls(h)) do names[i] = S.itemDisplayName(b.item) end
+    for i, b in ipairs(balls(h)) do names[i] = S.itemTitle(b.item) end
     return "Gigi Machine\nitems: " .. (#names == 0 and "none" or table.concat(names, ", "))
 end })
 S.Core.every("overlays", 0.7, function()
@@ -24054,15 +24054,15 @@ S.Core.every("overlays", 0.7, function()
     end
 end)
 
-function S.elevReleaseFarm()
+function S.liftFreesFarm()
     Cache.lastPositionedFarm, S.farmPromptFiredForGen = nil, nil
     S.ptpPend, S.ptpGen, S.ptpDone = false, nil, false
     local g = tick() - (S.elevFarmStopT or 0) >= 0.4 and R.gag()
     if g then S.elevFarmStopT = tick(); pcall(R.fsg, g); pcall(R.fsgcr, g) end
 end
-function S.elevOwnsPlayer(root)
+function S.liftHasPlayer(root)
     if S.elevEscapeBusy then return true end
-    if not S.elevInside(root) then return false end
+    if not S.standsInLift(root) then return false end
     return S.AD.triggered(root.Position) or S.elevChased() or S.elevTwKick == true or S.elevTenClose(root.Position)
 end
 S.ELEV_TEN_MIN, S.ELEV_TEN_FAR, S.ELEV_TEN_HOLD = 3, 70, 45
@@ -24084,16 +24084,16 @@ function S.elevTenClose(at)
     end
     return false
 end
-function S.elevHolds(root)
+function S.waitsInLift(root)
     if S.autoEnabled ~= true then return false end
     if S.elevEscapeBusy or S.machineFalling or S.elevTenOwn == true then return true end
     root = root or me()
-    return root ~= nil and S.elevOwnsPlayer(root) == true
+    return root ~= nil and S.liftHasPlayer(root) == true
 end
-function S.connieStop()
+function S.mustLeaveConnie()
     local g = R.gag()
-    local hers = g and g.Parent and IsConnieGen(g)
-    if not hers and not (S.ptpGen and S.ptpGen.Parent and IsConnieGen(S.ptpGen)) then return false end
+    local hers = g and g.Parent and machineIsConnie(g)
+    if not hers and not (S.ptpGen and S.ptpGen.Parent and machineIsConnie(S.ptpGen)) then return false end
     if hers then pcall(R.fsg, g); pcall(R.fsgcr, g) end
     Cache.lastPositionedFarm = nil
     S.ptpPend, S.ptpGen, S.ptpDone = false, nil, false
@@ -24128,7 +24128,7 @@ do
             else since[k] = nil end
         end
         hid = (S.shActive and near > 100 and not S.shExiting) and hid + dt or 0
-        if hid > 25 then hid = 0; note("left a hiding spot with nobody around"); task.spawn(pcall, S.safeHideExit) end
+        if hid > 25 then hid = 0; note("left a hiding spot with nobody around"); task.spawn(pcall, S.comeOutOfHiding) end
         if kind == "extract" or S.floorStopActive or S.elevEscapeBusy or S.shActive then idle = 0
         elseif near < G.NEAR and kind ~= "travel" then idle = math.max(idle - dt, 0)
         elseif not job then idle += dt end
@@ -24149,27 +24149,27 @@ do
     end
 end
 function S.genFree(g, any, short)
-    if not (g and g.Parent) or (not any and (S.genAvoid[g] or 0) >= tick()) or IsConnieGen(g) or IsGenCompleted(g) or IsGenFinishedNow(g)
+    if not (g and g.Parent) or (not any and (S.genAvoid[g] or 0) >= tick()) or machineIsConnie(g) or machineFinished(g) or machineJustFinished(g)
         or not (short or R.igs(g)) then return false end
     local gp = Cache.genPivotCache[g] or _q.GetPivot(g).Position
-    local ten, blot = IsTendrilNearGen(gp)
+    local ten, blot = tendrilAtMachine(gp)
     local free
-    if IsDualGen(g.Name) then free = not IsDualGenFullyOccupied(g) and DualGenSlotUsable(g) ~= nil
-    elseif IsQuadGen(g.Name) then free = not IsQuadGenFullyOccupied(g) and QuadGenSlotUsable(g) == true
+    if isDoubleMachine(g.Name) then free = not bothSidesTaken(g) and doubleSideFree(g) ~= nil
+    elseif isFourSided(g.Name) then free = not IsQuadGenFullyOccupied(g) and fourSidedSideFree(g) == true
     else
         local okM, taken = pcall(S.mateAt, g)
-        free = not IsGenOccupiedByOtherPlayer(g) and not (okM and taken)
+        free = not machineTakenByOther(g) and not (okM and taken)
     end
-    return (free and not ten and not blot and (short or not S.twistedNearGen(gp, C.genApproachClearRadius, false) and not S.tpDetBlocked(gp))) == true
+    return (free and not ten and not blot and (short or not S.twistedByMachine(gp, C.genApproachClearRadius, false) and not S.warpIntoDetector(gp))) == true
 end
 S.SLIP_AFTER, S.SLIP_CD, S.SLIP_FAR, S.SLIP_QUIET, S.SLIP_GAP = 2, 7, 60, 5, 10
 function S.slipAway(hrp)
     local now = tick()
     if S.slipping or now - (S.slipT or -99) < S.SLIP_CD or not (S.autoEnabled and S.safeHide and S.saferHide) or S.autoDistract then return false end
     if not S.shActive or S.shExiting or now - (S.shEnterT or now) < S.SLIP_AFTER or R.gag() then return false end
-    if IsPanicActive() or S.floorIdle() or S.icedOver() or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy or S.elevEscapeStarting or S.encounterActive
+    if panicRunning() or S.floorIsQuiet() or S.floorIsFrozen() or S.machineFalling or S.elevGoBusy or S.elevEscapeBusy or S.elevEscapeStarting or S.encounterActive
         or S.frontBusy or S.pickingUp or S.FP.leaving or (S.floorStopActive and S.autoStopFloorEnabled) or _q.GetAttribute(plr, "isBeingTeleported") == true then return false end
-    if S.shNearestTwistedDist(hrp.Position) < S.SLIP_GAP then return false end
+    if S.hideNearestTwisted(hrp.Position) < S.SLIP_GAP then return false end
     local best, bestS
     for _, g in ipairs(Cache.genList) do
         if S.genFree(g) then
@@ -24181,18 +24181,18 @@ function S.slipAway(hrp)
     if not best then return false end
     S.slipping, S.slipT = true, now
     S.shNoEnterUntil = now + 4
-    regSpawn(function()
+    noteTask(function()
         pcall(function()
             for _, g in ipairs(Cache.genList) do
                 local gp = g.Parent and (Cache.genPivotCache[g] or _q.GetPivot(g).Position)
                 if gp and (gp - hrp.Position).Magnitude < 40 then S.genAvoid[g] = tick() + 10 end
             end
-            S.shLog("slip", best.Name)
-            S.safeHideExit(true)
-            S.shReleaseLock(0.4)
+            S.hideNote("slip", best.Name)
+            S.comeOutOfHiding(true)
+            S.hideUnlock(0.4)
             local mirror = false
-            if IsDualGen(best.Name) then mirror = DualGenSlotUsable(best) or false end
-            TeleportToGenSimple(hrp, best, mirror)
+            if isDoubleMachine(best.Name) then mirror = doubleSideFree(best) or false end
+            warpToMachine(hrp, best, mirror)
             S.slips = (S.slips or 0) + 1
         end)
         S.shNoEnterUntil = tick()
@@ -24212,7 +24212,7 @@ do
                 local dx, dz = pos.X - mp.X, pos.Z - mp.Z
                 local d = math.sqrt(dx * dx + dz * dz)
                 if d < 90 and math.abs(pos.Y - mp.Y) < 25 then
-                    S.shMonPred(e, mp)
+                    S.hideForecast(e, mp)
                     local tr = S.shMonTrk[m]
                     local vx, vz = tr and tr.vx or 0, tr and tr.vz or 0
                     local v = math.sqrt(vx * vx + vz * vz)
@@ -24249,7 +24249,7 @@ do
     local function free()
         return S.autoEnabled and S.safeHide and not (S.autoDistract or S.shActive or S.shExiting or S.shFleeing or S.machineFalling or S.elevGoBusy
             or S.elevEscapeBusy or S.elevEscapeStarting or S.frontBusy or S.encounterActive or S.wasteWalkActive or S.slipping or S.FP.leaving or S.avBusy or G.busy)
-            and not IsPanicActive() and not S.floorIdle() and _q.GetAttribute(plr, "isBeingTeleported") ~= true
+            and not panicRunning() and not S.floorIsQuiet() and _q.GetAttribute(plr, "isBeingTeleported") ~= true
     end
     local last, sq = -99, nil
     function G.step(hrp, now)
@@ -24278,31 +24278,31 @@ do
         sq = nil
         if now - last < G.CD then return end
         local base = R.fb()
-        if not ((base and _q.IsA(base, "BasePart") and R.ibb(base, pos)) or S.onFakeFloor(hrp)) or S.inRealElevator(hrp) then return end
+        if not ((base and _q.IsA(base, "BasePart") and R.ibb(base, pos)) or S.standsOnFalseFloor(hrp)) or S.insideTrueLift(hrp) then return end
         local s, mine, name = G.coming(pos)
         if not s then return end
         last = now
         G.busy, G.trips, G.last = true, G.trips + 1, name
         S.shNoEnterUntil = tick() + 3
-        regSpawn(function()
+        noteTask(function()
             pcall(function()
-                if S.icedOver() then S.icedHop(hrp); return end
+                if S.floorIsFrozen() then S.hopOverIce(hrp); return end
                 local g = not mine and quiet(pos) or nil
                 if g then
                     local mirror = false
-                    if IsDualGen(g.Name) then mirror = DualGenSlotUsable(g) or false end
-                    TeleportToGenSimple(hrp, g, mirror)
+                    if isDoubleMachine(g.Name) then mirror = doubleSideFree(g) or false end
+                    warpToMachine(hrp, g, mirror)
                 end
                 if hrp.Parent and (hrp.Position - pos).Magnitude < 25 then
-                    local ep = S.emergencyBasePart()
-                    if ep then S.elevGo(hrp, S.panicHideCF(ep)) end
+                    local ep = S.backupFloorPart()
+                    if ep then S.rideToLift(hrp, S.panicSpotPoint(ep)) end
                 end
             end)
             S.shNoEnterUntil = tick()
             G.busy = false
         end)
     end
-    regSpawn(function()
+    noteTask(function()
         if R.isR then return end
         while true do
             task.wait(0.05)
@@ -24328,12 +24328,12 @@ local function clean()
     table.clear(now_); table.clear(memo)
 end
 clean()
-local function cellOf(x, z) return math.floor(x / L.CELL) * 8192 + math.floor(z / L.CELL) end
+local function gridCell(x, z) return math.floor(x / L.CELL) * 8192 + math.floor(z / L.CELL) end
 local function write(x, z, who, prev, seg, old)
     lines += 1
     X[lines], Z[lines], T[lines], W[lines], NEXT[lines], PREV[lines], SEG[lines], WHO[lines], OLD[lines] = x, z, tick(), 0, 0, prev or 0, seg, who, old or false
     if prev then NEXT[prev] = lines end
-    local c = cellOf(x, z)
+    local c = gridCell(x, z)
     local list = cells[c]
     if not list then list = {}; cells[c] = list end
     list[#list + 1] = lines
@@ -24652,7 +24652,7 @@ function L.maps() local n = 0; for _ in pairs(shelf) do n += 1 end return n end
 end
 learn()
 
-local DoNormalAutoFarm, TryWasteHeal
+local farmStep, burnHeal
 local function farm()
 local function why(text) S.farmWhy, S.farmWhyT = text, tick() end
 local function forget()
@@ -24664,46 +24664,46 @@ local function placeOf(g) return Cache.genPivotCache[g] or _q.GetPivot(g).Positi
 local function home(root, base)
     if S.safeTp and base and not R.ibb(base, root.Position) and tick() - (S.lastFarmBaseTP or 0) >= C.baseTpCooldown then
         S.lastFarmBaseTP = tick()
-        S.hideAway(root, base, 6)
+        S.moveOutOfSight(root, base, 6)
     end
 end
 local function reason(root, gen, danger, panic, pumpkin)
-    if S.elevOwnsPlayer(root) then S.elevReleaseFarm(); return "held in the elevator" end
-    S.refreshThreatPartsCache()
-    local rings = #S.getThreatPartsNear(root.Position, 35)
+    if S.liftHasPlayer(root) then S.liftFreesFarm(); return "held in the elevator" end
+    S.rescanDangerParts()
+    local rings = #S.dangerPartsAround(root.Position, 35)
     if rings > 0 then
         if S.safeHide then
-            if not S.shActive then S.safeHideEnter(root, 3, 15, "threat") end
-            S.shSidestep(root)
-        elseif not S.onFakeFloor(root) then
+            if not S.shActive then S.goIntoHiding(root, 3, 15, "threat") end
+            S.hideStepAside(root)
+        elseif not S.standsOnFalseFloor(root) then
             local base = R.fb()
-            if base then S.elevGo(root, root.CFrame.Rotation + base.Position + Vector3.new(0, C.teleportHeight or 2, 0)) end
+            if base then S.rideToLift(root, root.CFrame.Rotation + base.Position + Vector3.new(0, C.teleportHeight or 2, 0)) end
         end
         return "threat parts near player (" .. rings .. ")", true
     end
     if tick() - (S.shLastExit or -9) < 6 and not S.brave() and S.shDetClear(root.Position) == false then return "recently left safe hide and detector not clear" end
-    if S.shBusy() then return "S.shBusy() is true (safe hide busy)" end
-    if S.ichPriority or S.ichBusy() or S.eventPrioBusy() then
+    if S.hideIsBusy() then return "S.hideIsBusy() is true (safe hide busy)" end
+    if S.ichPriority or S.ichorTripBusy() or S.eventFirstBusy() then
         local stop = (S.ichPriority or S.dessaBusy) and S.ichPreemptGen ~= false and tick() - (S.ichGenStopT or 0) > 0.6
         if stop then S.ichGenStopT = tick() end
         return "busy with an event or ichor", stop
     end
-    if S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy or (S.pillowUntil or 0) > tick() or (S.ichUntil or 0) > tick() or S.totPending() then
+    if S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy or (S.pillowUntil or 0) > tick() or (S.ichUntil or 0) > tick() or S.treatWaiting() then
         return "busy flags gigi=" .. tostring(S.gigiBusy) .. " collect=" .. tostring(S.collectBusy) .. " tot=" .. tostring(S.totBusy) .. " escape=" .. tostring((S.ichUntil or 0) > tick()), nil, true
     end
     if not panic then
         if tick() < (S.autoFarmWarnUntil or 0) and (tick() < S.autoFarmWarnUntil - 1.9 or not S.calmHere()) then return "autoFarmWarnUntil (seen warning)", true end
-        if #S.rollingPumpkins() > 0 then
-            if S.safeHide and pumpkin and not S.shActive then S.safeHideEnter(root, 3, 15, "pumpkin") end
+        if #S.pumpkinsRolling() > 0 then
+            if S.safeHide and pumpkin and not S.shActive then S.goIntoHiding(root, 3, 15, "pumpkin") end
             return "rolling pumpkins", true
         end
     end
     if panic or (danger and not pumpkin) then return "danger/panic" end
-    if R.idso() or R.icv() then return "the shop or the card vote is open", nil, true end
+    if R.isStoreOpen() or R.icv() then return "the shop or the card vote is open", nil, true end
     if S.pickingUp then return "S.pickingUp", nil, true end
-    if S.pickupEnabled and not gen and not IsPickupBlocked() and tick() - (S.pickupThreatSkipT or -10) > 3 and not S.shTwistedNear(root.Position, 8, true) then
-        local n, full = 0, IsInventoryFull()
-        for _, i in ipairs(S.pickableItems()) do if not full or S.FULL_SLOT_OK[i.Name] then n += 1 end end
+    if S.pickupEnabled and not gen and not pickupNotAllowed() and tick() - (S.pickupThreatSkipT or -10) > 3 and not S.hideTwistedWithin(root.Position, 8, true) then
+        local n, full = 0, bagIsFull()
+        for _, i in ipairs(S.itemsWorthTaking()) do if not full or S.FULL_SLOT_OK[i.Name] then n += 1 end end
         S.pendWaitSince = n > 0 and (S.pendWaitSince or tick()) or nil
         if n > 0 and tick() - S.pendWaitSince < 3 then S.pickupNow = true; return "waiting on pending pickup items (" .. n .. ")", nil, true end
     end
@@ -24716,7 +24716,7 @@ local function pipe(gen)
     task.defer(function()
         local root = plr.Character and plr.Character.PrimaryPart
         if S.ptpGen ~= gen or not S.ptpPend or not root then return end
-        if R.gag() == gen and gen.Parent and not S.shBusy() and not S.twistedNearGen(_q.GetPivot(gen).Position, C.genApproachClearRadius, false, true) then TeleportToGenPipe(root, gen) end
+        if R.gag() == gen and gen.Parent and not S.hideIsBusy() and not S.twistedByMachine(_q.GetPivot(gen).Position, C.genApproachClearRadius, false, true) then warpToPipe(root, gen) end
         S.ptpPend, S.ptpDone = false, true
     end)
 end
@@ -24734,17 +24734,17 @@ local function go(root, gen, mirror)
         end)
     end
     S.asideTo, S.asideLift = nil, nil
-    TeleportToGenSimple(root, gen, mirror)
+    warpToMachine(root, gen, mirror)
     if S.asideLift then forget(); return end
     if S.asideTo then
         gen = S.asideTo
         Cache.lastPositionedFarm = gen
         S.Plan.went(gen)
     end
-    if S.shBusy() then Cache.lastPositionedFarm = nil; return end
+    if S.hideIsBusy() then Cache.lastPositionedFarm = nil; return end
     S.genClaimT = tick()
     if gen.Parent and R.gag() ~= gen then
-        FireGenProximityPrompts(gen)
+        pressMachinePrompts(gen)
         S.farmPromptFiredForGen = gen
     end
     pipe(gen)
@@ -24755,7 +24755,7 @@ local function elsewhere(from)
         if g ~= from and S.genFree(g) and S.FP.secs(placeOf(g), true) > 3 then
             S.farmSwitchT, S.genAvoid[from] = tick(), tick() + 8
             why("moving to another machine, a Twisted is near this one")
-            regSpawn(function() pcall(S.shReleaseLock, 1.2) end)
+            noteTask(function() pcall(S.hideUnlock, 1.2) end)
             return true
         end
     end
@@ -24763,47 +24763,47 @@ local function elsewhere(from)
 end
 local function atWork(root, base, gen)
     pcall(S.FP.learn, gen)
-    if IsConnieGen(gen) then letGo(gen); forget(); goHome(root, base); return end
+    if machineIsConnie(gen) then letGo(gen); forget(); returnToLift(root, base); return end
     if S.ptpGen ~= gen then S.ptpPend, S.ptpGen, S.ptpDone = false, nil, false end
-    if IsGenCompleted(gen) or IsGenFinishedNow(gen) then
+    if machineFinished(gen) or machineJustFinished(gen) then
         S.lastGenT = tick()
         letGo(gen)
         forget()
-        for _, g in ipairs(Cache.genList) do if g ~= gen and g.Parent and not IsGenCompleted(g) and not IsConnieGen(g) then return end end
-        goHome(root, base)
+        for _, g in ipairs(Cache.genList) do if g ~= gen and g.Parent and not machineFinished(g) and not machineIsConnie(g) then return end end
+        returnToLift(root, base)
         return
     end
-    local dual = IsDualGen(gen.Name)
-    if dual and IsDualGenFullyOccupied(gen) or not dual and IsGenOccupiedByOtherPlayer(gen) then forget(); TeleportToElevOrEmergencyBase(root); return end
-    if dual and GetDualGenSlotForPlayer(gen) == nil then forget(); goHome(root, base); return end
+    local dual = isDoubleMachine(gen.Name)
+    if dual and bothSidesTaken(gen) or not dual and machineTakenByOther(gen) then forget(); warpHomeOrBackup(root); return end
+    if dual and doubleSideOf(gen) == nil then forget(); returnToLift(root, base); return end
     local at, new = _q.GetPivot(gen).Position, gen ~= Cache.lastPositionedFarm
-    local tendril, hand = IsTendrilNearGen(at)
+    local tendril, hand = tendrilAtMachine(at)
     if tendril or hand then letGo(gen); forget(); home(root, base); return end
     local quiet = not new and (S.Plan.trusted(gen) or S.brave())
-    if gen ~= S.Plan.short and not quiet and not R.igs(gen) and IsCachedMonsterNearPosition(at, C.genActiveMonsterRadius or 40, false, true) then forget(); home(root, base); return end
+    if gen ~= S.Plan.short and not quiet and not R.igs(gen) and twistedAtSpot(at, C.genActiveMonsterRadius or 40, false, true) then forget(); home(root, base); return end
     if not new and S.safeHide and S.Plan.hopAway(root, gen) then return end
-    if gen == S.Plan.short and not (IsGenCompleted(gen) or IsGenFinishedNow(gen)) then
+    if gen == S.Plan.short and not (machineFinished(gen) or machineJustFinished(gen)) then
         local ok, seen = pcall(S.Plan.watched, gen, true)
         if (not ok or seen) and not S.brave() then
             letGo(gen)
             forget()
             S.Plan.short, S.Plan.idleT = nil, tick()
-            TeleportToElevOrEmergencyBase(root)
+            warpHomeOrBackup(root)
             return
         end
-    elseif not quiet and IsCachedMonsterNearGen(at, C.genApproachClearRadius, false) and (new or not S.FP.canFinish(gen)) then
+    elseif not quiet and twistedAtMachine(at, C.genApproachClearRadius, false) and (new or not S.FP.canFinish(gen)) then
         forget()
         if not elsewhere(gen) then home(root, base) end
         return
     end
     if new then
         if gen ~= S.Plan.short and S.shDetClear(at, 0, S.saferHide == true and S.safeHide == true) == false then forget(); home(root, base); return end
-        go(root, gen, dual and DualGenSlotUsable(gen) or false)
+        go(root, gen, dual and doubleSideFree(gen) or false)
         return
     end
     if S.ptpDone then
-        local p = FindBaseMachinePipe(gen)
-        if p and (root.Position - p.Position).Magnitude > 4 then TeleportToGenPipe(root, gen) end
+        local p = homeMachinePipe(gen)
+        if p and (root.Position - p.Position).Magnitude > 4 then warpToPipe(root, gen) end
     end
 end
 
@@ -24812,7 +24812,7 @@ S.Plan = Plan
 local function around(at) return S.FP.secs(at, true) end
 S.Core.every("machine diaries", Plan.TICK, function()
     for _, g in ipairs(Cache.genList) do
-        if g.Parent and not IsGenCompleted(g) then
+        if g.Parent and not machineFinished(g) then
             local d = Plan.diary[g]
             if not d then d = { n = 0, hot = 0 }; Plan.diary[g] = d end
             d.secs = around(placeOf(g))
@@ -24824,9 +24824,9 @@ S.Core.every("machine diaries", Plan.TICK, function()
         else Plan.diary[g] = nil end
     end
     for g in pairs(Plan.diary) do if not g.Parent then Plan.diary[g] = nil end end
-end, function() return S.autoEnabled == true and not R.isR and not S.floorIdle() end)
+end, function() return S.autoEnabled == true and not R.isR and not S.floorIsQuiet() end)
 function Plan.need(g)
-    local have, need = GetCachedGenStats(g)
+    local have, need = rememberedMachineStats(g)
     return S.FP.need(g) or math.max(need - have, 0) / 2
 end
 function Plan.risk(g, t)
@@ -24878,7 +24878,7 @@ end
 function Plan.open(any)
     local out = {}
     for _, g in ipairs(Cache.genList) do
-        if g.Parent and not IsGenCompleted(g) and not IsConnieGen(g) and (any or g == Cache.lastPositionedFarm or S.genFree(g, true)) then out[#out + 1] = g end
+        if g.Parent and not machineFinished(g) and not machineIsConnie(g) and (any or g == Cache.lastPositionedFarm or S.genFree(g, true)) then out[#out + 1] = g end
     end
     return out
 end
@@ -24892,7 +24892,7 @@ function Plan.view()
     if not top then for _, g in ipairs(list) do local b = best(list, g); if not top or b.v < top.v then top = b end end end
     local t = 0
     for n, g in ipairs(top.order) do
-        local have, need = GetCachedGenStats(g)
+        local have, need = rememberedMachineStats(g)
         Plan.seen[n] = { gen = g, at = placeOf(g), secs = Plan.need(g), risk = Plan.risk(g, 0), late = Plan.risk(g, t), done = need > 0 and have / need or 0 }
         t += Plan.cost(g, t)
     end
@@ -24902,8 +24902,8 @@ end
 Plan.GATE_R, Plan.GATE_MAX, Plan.GATE_BOLD = 32, 12, 15
 function Plan.gate()
     local at = S.catchAt
-    if not at or not (S.saferHide and S.safeHide) or S.icedOver() then return false end
-    if S.elevTenNear(at) then
+    if not at or not (S.saferHide and S.safeHide) or S.floorIsFrozen() then return false end
+    if S.tendrilAtLift(at) then
         Plan.gateT = Plan.gateT or tick()
         return tick() - Plan.gateT < Plan.GATE_MAX
     end
@@ -24989,7 +24989,7 @@ local function grace(e, at, t)
 end
 Plan.AWAY = 90
 function Plan.kind(g)
-    if IsDualGen(g.Name) or IsQuadGen(g.Name) then return "Double Machines" end
+    if isDoubleMachine(g.Name) or isFourSided(g.Name) then return "Double Machines" end
     if _q.FindFirstChild(g, "SwimmyBarnaby") then return "Barnaby Machines" end
     if _q.FindFirstChild(g, "TreadmillGame") then return "Treadmills" end
     return _q.FindFirstChild(g, "CircleMinigame") and "Circle Machines" or "Normal Machines"
@@ -24997,7 +24997,7 @@ end
 function Plan.wish(g)
     local v = S.farmLast and S.farmLast[Plan.kind(g)] and -2000 or 0
     if S.farmNearly then
-        local have, need = GetCachedGenStats(g)
+        local have, need = rememberedMachineStats(g)
         local part = need > 0 and have / need or 0
         if part >= 0.5 then v += 60 + part * 100 end
     end
@@ -25035,7 +25035,7 @@ function Plan.burn()
     Plan.burns[wentTo] = (Plan.burns[wentTo] or 0) + 1
     Plan.burnt[wentTo] = tick() + math.min(Plan.BURN * Plan.burns[wentTo], Plan.BURN_MAX)
 end
-regC(plr:GetAttributeChangedSignal("ChaseCount"), function()
+noteLink(plr:GetAttributeChangedSignal("ChaseCount"), function()
     local n = R.gcc and R.gcc() or tonumber(_q.GetAttribute(plr, "ChaseCount")) or 0
     if n > 0 and wasChased == 0 and not S.brave() then Plan.burn() end
     wasChased = n
@@ -25075,7 +25075,7 @@ function Plan.shortOk(g)
     local gap = Plan.gap(g)
     if (Plan.burnt[g] or 0) > tick() and not (gap and gap >= Plan.GAP_BURNT) then return false end
     local at = placeOf(g)
-    if #S.getThreatPartsNear(at, 45) > 0 or S.elevTenNear(at) or S.pumpkinThreat(at, 45) or S.fireStop and S.monInDetector(at) then return false end
+    if #S.dangerPartsAround(at, 45) > 0 or S.tendrilAtLift(at) or S.dangerFromPumpkin(at, 45) or S.fireStop and S.twistedInDetector(at) then return false end
     if gap and gap >= Plan.GAP * (Plan.short == g and 0.5 or 1) then return true end
     local quiet = Plan.seenIn(g)
     if quiet < S.tripSecs + Plan.SHORT_BRAVE then return false end
@@ -25143,7 +25143,7 @@ local function gapVisit(root)
         if S.genFree(g, true, true) and Plan.shortOk(g) then
             local gap = Plan.gap(g)
             if gap and gap >= Plan.GAP then
-                local have, need = GetCachedGenStats(g)
+                local have, need = rememberedMachineStats(g)
                 local v = math.min(gap, 12) + (need > 0 and have / need or 0) * 4 + Plan.wish(g) / 10
                 if not top or v > top then best, top = g, v end
             end
@@ -25155,7 +25155,7 @@ local function shortVisit(root)
     local best, top
     for _, g in ipairs(Cache.genList) do
         if S.genFree(g, true, true) and Plan.shortOk(g) then
-            local have, need = GetCachedGenStats(g)
+            local have, need = rememberedMachineStats(g)
             local v = math.min(S.FP.secs(placeOf(g), true), 8) + (need > 0 and have / need or 0) * 4 + Plan.wish(g) / 10
             if not top or v > top then best, top = g, v end
         end
@@ -25167,14 +25167,14 @@ local function score(root, gen)
     for _, e in ipairs(Cache.monsterPositions) do
         if e.farmEligible then
             local now = e.livePart and e.livePart.Parent and e.livePart.Position or e.pos
-            local d = (S.shMonPred(e, now) - at).Magnitude
+            local d = (S.hideForecast(e, now) - at).Magnitude
             if d < 120 then
                 if not S.losCached(e.model, now, at) then d *= 1.5 elseif d < 75 then d *= 0.5 end
             end
             room = math.min(room, d)
         end
     end
-    local have, need = GetCachedGenStats(gen)
+    local have, need = rememberedMachineStats(gen)
     if (Plan.burnt[gen] or 0) > tick() then room -= 60 end
     local v = Plan.wish(gen) + room + (need > 0 and math.clamp(have / need, 0, 1) or 0) * 40 - math.min((root.Position - at).Magnitude, 200) * 0.05 + S.FP.genBonus(gen, at)
     if S.instantBarnaby and _q.FindFirstChild(gen, "SwimmyBarnaby") then v += 35 end
@@ -25199,7 +25199,7 @@ local function choose(root)
         local v = marks[g]
         if (S.genAvoid[g] or 0) > tick() then v -= 1e4 end
         v += math.min(Plan.seenIn(g), Plan.CALM) * 8
-        if S.extractTreadmillsFirst and S.genTreadmillFree(g) then v += 1e3 end
+        if S.extractTreadmillsFirst and S.freeTreadmillSide(g) then v += 1e3 end
         if not top or v > top then best, top = g, v end
     end
     if best then Plan.forced = patient and best or nil end
@@ -25214,7 +25214,7 @@ function Plan.trusted(g)
             if not S.eyesOf(e.model.Name) or S.FP.info(e.model.Name).lethal or _q.GetAttribute(e.model, "Attacking") == true then return false end
         end
     end
-    return #S.getThreatPartsNear(at, 45) == 0
+    return #S.dangerPartsAround(at, 45) == 0
 end
 Plan.HOP_AT, Plan.HOP_TO, Plan.HOP_NEAR, Plan.HOP_FAST = 0.9, 2, 1.25, 22
 function Plan.straight(at)
@@ -25245,7 +25245,7 @@ end
 local soonSeen
 function Plan.hopAway(root, gen)
     local near = S.closeBy(root.Position, Plan.HOP_NEAR, Plan.HOP_FAST)
-    if S.farmHop == false or tick() - (S.genClaimT or 0) < 0.8 or S.machineFalling or S.elevGoBusy or S.icedOver() or Plan.seenIn(gen) > Plan.HOP_AT and not near or Plan.need(gen) < 1.2 then soonSeen = nil; return false end
+    if S.farmHop == false or tick() - (S.genClaimT or 0) < 0.8 or S.machineFalling or S.elevGoBusy or S.floorIsFrozen() or Plan.seenIn(gen) > Plan.HOP_AT and not near or Plan.need(gen) < 1.2 then soonSeen = nil; return false end
     soonSeen = soonSeen or tick()
     if tick() - soonSeen < 0.12 then return false end
     soonSeen = nil
@@ -25269,21 +25269,21 @@ function Plan.hopAway(root, gen)
     why("hopping on before somebody looks")
     if best then
         Plan.went(best)
-        go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false)
-    else TeleportToElevOrEmergencyBase(root) end
+        go(root, best, isDoubleMachine(best.Name) and doubleSideFree(best) or false)
+    else warpHomeOrBackup(root) end
     return true
 end
 Plan.HOT = 4.4
 function Plan.refuge(at, part)
     local style = S.STYLES[S.farmStyle] or S.STYLES[2]
-    if not (at and style.spare and S.farmHop ~= false and S.safeHide and S.saferHide) or S.autoDistract or S.icedOver() or IsPanicActive() then return nil end
+    if not (at and style.spare and S.farmHop ~= false and S.safeHide and S.saferHide) or S.autoDistract or S.floorIsFrozen() or panicRunning() then return nil end
     local there = Plan.straight(at)
     if there >= Plan.HOT then return nil end
     local best, top
     for _, g in ipairs(Cache.genList) do
         if g.Parent and S.genFree(g, true, true) and Plan.seenIn(g) > S.tripSecs * (part or 1) + 0.4 then
             local spot = Plan.spot(g)
-            local ring = #S.getThreatPartsNear(spot, 45) > 0 or S.elevTenNear(spot) or S.pumpkinThreat(spot, 45)
+            local ring = #S.dangerPartsAround(spot, 45) > 0 or S.tendrilAtLift(spot) or S.dangerFromPumpkin(spot, 45)
             local room = not ring and math.min(Plan.room(spot), Plan.straight(spot) + 1) or 0
             if room > math.max(2.6, there + 0.8) then
                 local v = math.min(room, 9) + math.min(Plan.seenIn(g), 7) * 0.5 + (Plan.wish(g) < -1000 and -20 or 0)
@@ -25295,13 +25295,13 @@ function Plan.refuge(at, part)
 end
 function Plan.direct(part)
     local now, style, root = tick(), S.STYLES[S.farmStyle] or S.STYLES[2], plr.Character and plr.Character.PrimaryPart
-    if not (root and style.spare and S.farmHop ~= false and S.safeHide and S.saferHide and S.autoEnabled) or S.autoDistract or S.distractBusy or S.icedOver() or IsPanicActive() then return nil end
-    if S.ichPriority or S.eventPrioBusy() or S.presentBusy or S.tokenBusy or S.snowBusy or S.dessaBusy or S.pickingUp or S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy
-        or S.encounterActive or R.idso() or R.icv() or #S.rollingPumpkins() > 0 then return nil end
+    if not (root and style.spare and S.farmHop ~= false and S.safeHide and S.saferHide and S.autoEnabled) or S.autoDistract or S.distractBusy or S.floorIsFrozen() or panicRunning() then return nil end
+    if S.ichPriority or S.eventFirstBusy() or S.presentBusy or S.tokenBusy or S.snowBusy or S.dessaBusy or S.pickingUp or S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy
+        or S.encounterActive or R.isStoreOpen() or R.icv() or #S.pumpkinsRolling() > 0 then return nil end
     local best, top
     local hunted = R.gcc() > 0
     for _, g in ipairs(Cache.genList) do
-        if S.genFree(g) and (Plan.burnt[g] or 0) <= now and Plan.seenIn(g) >= Plan.HOP_TO + S.trips.low * (part or 1) and (not hunted or Plan.room(placeOf(g)) >= S.KITE_ROOM) and not S.tpDetBlocked(placeOf(g)) then
+        if S.genFree(g) and (Plan.burnt[g] or 0) <= now and Plan.seenIn(g) >= Plan.HOP_TO + S.trips.low * (part or 1) and (not hunted or Plan.room(placeOf(g)) >= S.KITE_ROOM) and not S.warpIntoDetector(placeOf(g)) then
             local ok, v = pcall(score, root, g)
             v = (ok and v or 0) + math.min(Plan.seenIn(g), Plan.CALM) * 8
             if not top or v > top then best, top = g, v end
@@ -25313,14 +25313,14 @@ Plan.SLIP_CD, Plan.SLIP_STAY = 1, 0.25
 local onLiftT, slipT = nil, -9
 function Plan.slipOut(root)
     local now, style = tick(), S.STYLES[S.farmStyle] or S.STYLES[2]
-    if not S.onFakeFloor(root) then onLiftT = nil; return false end
+    if not S.standsOnFalseFloor(root) then onLiftT = nil; return false end
     onLiftT = onLiftT or now
     local resting = S.escRest ~= nil and S.ichUntil == S.escRest and S.ichUntil > now
-    if not (style.spare and S.farmHop ~= false and S.safeHide and S.saferHide) or S.autoDistract or not (R.gcc() > 0 or resting or IsInChaseClearWait()) then return false end
-    if now - onLiftT < Plan.SLIP_STAY or now - slipT < Plan.SLIP_CD or not S.escReady() or S.elevOwnsPlayer(root) then return false end
-    if S.shBusy() or S.shActive or S.elevGoBusy or S.elevEscapeBusy or S.machineFalling or S.ichPriority or S.eventPrioBusy() or S.presentBusy or S.tokenBusy or S.snowBusy or S.dessaBusy
+    if not (style.spare and S.farmHop ~= false and S.safeHide and S.saferHide) or S.autoDistract or not (R.gcc() > 0 or resting or waitingAfterChase()) then return false end
+    if now - onLiftT < Plan.SLIP_STAY or now - slipT < Plan.SLIP_CD or not S.escReady() or S.liftHasPlayer(root) then return false end
+    if S.hideIsBusy() or S.shActive or S.elevGoBusy or S.elevEscapeBusy or S.machineFalling or S.ichPriority or S.eventFirstBusy() or S.presentBusy or S.tokenBusy or S.snowBusy or S.dessaBusy
         or S.pickingUp or S.frontBusy or S.gigiBusy or S.collectBusy or S.totBusy or S.encounterActive or (S.ichUntil or 0) > now and not resting then return false end
-    if S.icedOver() or R.idso() or R.icv() or #S.rollingPumpkins() > 0 or Plan.gate() then return false end
+    if S.floorIsFrozen() or R.isStoreOpen() or R.icv() or #S.pumpkinsRolling() > 0 or Plan.gate() then return false end
     local best, top
     for _, g in ipairs(Cache.genList) do
         if S.genFree(g) and (Plan.burnt[g] or 0) <= now and Plan.seenIn(g) >= Plan.HOP_TO + S.tripSecs and Plan.room(placeOf(g)) >= S.KITE_ROOM then
@@ -25336,28 +25336,28 @@ function Plan.slipOut(root)
     S.kiteTo(best)
     why("straight back to work, the chaser is still far away")
     Plan.went(best)
-    go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false)
+    go(root, best, isDoubleMachine(best.Name) and doubleSideFree(best) or false)
     return true
 end
 local function squirmReady()
-    if not S.autoUseAbilitySquirm or _G.EffToon() ~= "Squirm" then return false end
+    if not S.autoUseAbilitySquirm or _G.countingToon() ~= "Squirm" then return false end
     local all = _q.FindFirstChild(workspace, _G.IGP)
     local mine = all and _q.FindFirstChild(all, plr.Name)
     local list = mine and _q.FindFirstChild(mine, "Abilities")
     local wait = list and _q.FindFirstChild(list, "Ability1") and _q.FindFirstChild(list.Ability1, "CurrentCooldown")
     return wait ~= nil and wait.Value == 0
 end
-function DoNormalAutoFarm(root, base, danger, panic, _, gen, pumpkin)
+function farmStep(root, base, danger, panic, _, gen, pumpkin)
     if not S.autoEnabled or not root then return end
     S.tripFrom(root)
     if not gen and not panic then
         local trip = S.kite
-        if trip and trip.to.Parent and (Plan.spot(trip.to) - root.Position).Magnitude < 10 and not S.elevEscapeBusy and not S.shBusy() and S.brave() then
+        if trip and trip.to.Parent and (Plan.spot(trip.to) - root.Position).Magnitude < 10 and not S.elevEscapeBusy and not S.hideIsBusy() and S.brave() then
             if tick() - (trip.fired or 0) > 0.3 then
                 trip.fired = tick()
                 why("straight back to work, the chaser is still far away")
                 Plan.went(trip.to)
-                go(root, trip.to, IsDualGen(trip.to.Name) and DualGenSlotUsable(trip.to) or false)
+                go(root, trip.to, isDoubleMachine(trip.to.Name) and doubleSideFree(trip.to) or false)
             end
             return
         end
@@ -25370,7 +25370,7 @@ function DoNormalAutoFarm(root, base, danger, panic, _, gen, pumpkin)
         if not keep then forget() end
         return
     end
-    if IsInChaseClearWait() then why("IsInChaseClearWait"); Cache.lastPositionedFarm = nil; goHome(root, base); return end
+    if waitingAfterChase() then why("waitingAfterChase"); Cache.lastPositionedFarm = nil; returnToLift(root, base); return end
     if tick() - (S.lastFarmTeleport or 0) < K.farmTpCooldown then return end
     S.lastFarmTeleport = tick()
     if gen then
@@ -25379,9 +25379,9 @@ function DoNormalAutoFarm(root, base, danger, panic, _, gen, pumpkin)
         return
     end
     forget()
-    if tick() - (S.lastGenT or 0) < K.postCompW then why("postCompW (just finished a gen)"); goHome(root, base); return end
-    if squirmReady() then why("squirm ability ready"); TeleportToElevOrEmergencyBase(root); return end
-    if S.onFakeFloor(root) and Plan.gate() then why("a Twisted waits where the fall ends"); return end
+    if tick() - (S.lastGenT or 0) < K.postCompW then why("postCompW (just finished a gen)"); returnToLift(root, base); return end
+    if squirmReady() then why("squirm ability ready"); warpHomeOrBackup(root); return end
+    if S.standsOnFalseFloor(root) and Plan.gate() then why("a Twisted waits where the fall ends"); return end
     why("reached generator scan")
     local best = choose(root)
     Plan.short = nil
@@ -25394,27 +25394,27 @@ function DoNormalAutoFarm(root, base, danger, panic, _, gen, pumpkin)
                 Plan.short, Plan.idleT, S.noGenTPd = best, nil, false
                 S.gapTrips = (S.gapTrips or 0) + 1
                 why("I know its rounds: the way is about to be free")
-                Plan.went(best); go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false)
+                Plan.went(best); go(root, best, isDoubleMachine(best.Name) and doubleSideFree(best) or false)
                 return
             end
         end
-        if best then why("a short visit, nobody is close right now"); S.noGenTPd = false; S.shorts = (S.shorts or 0) + 1; Plan.went(best); go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false); return end
+        if best then why("a short visit, nobody is close right now"); S.noGenTPd = false; S.shorts = (S.shorts or 0) + 1; Plan.went(best); go(root, best, isDoubleMachine(best.Name) and doubleSideFree(best) or false); return end
     end
     S.noGenTPd = best == nil
     if not best then
-        if tick() - (S.lastFarmBaseTP or 0) >= C.baseTpCooldown then S.lastFarmBaseTP = tick(); TeleportToElevOrEmergencyBase(root) end
+        if tick() - (S.lastFarmBaseTP or 0) >= C.baseTpCooldown then S.lastFarmBaseTP = tick(); warpHomeOrBackup(root) end
         return
     end
     local at = placeOf(best)
-    if S.twistedNearGen(at, C.genApproachClearRadius, false, true) or IsCachedMonsterNearGen(at, C.genApproachClearRadius, false) then
-        if S.safeTp and base and not R.ibb(base, root.Position) then home(root, base) else goHome(root, base) end
+    if S.twistedByMachine(at, C.genApproachClearRadius, false, true) or twistedAtMachine(at, C.genApproachClearRadius, false) then
+        if S.safeTp and base and not R.ibb(base, root.Position) then home(root, base) else returnToLift(root, base) end
         return
     end
     Plan.went(best)
-    go(root, best, IsDualGen(best.Name) and DualGenSlotUsable(best) or false)
+    go(root, best, isDoubleMachine(best.Name) and doubleSideFree(best) or false)
 end
 local wasteT = 0
-function TryWasteHeal(ch)
+function burnHeal(ch)
     local hum = _q.FindFirstChildWhichIsA(ch, "Humanoid")
     local hurt = hum ~= nil and hum.Health < hum.MaxHealth
     if R.gis().healingCount <= (C.maxHeals or 2) or (not hurt and tick() - wasteT < K.drainCd) then return end
@@ -25432,10 +25432,10 @@ do
     local function busyWith(gen)
         local st, out = _q.FindFirstChild(gen, "Stats"), {}
         if not st then return out end
-        for i = 1, S.genSlotCount(gen) do
+        for i = 1, S.machineSideCount(gen) do
             local v = _q.FindFirstChild(st, S.genSlotNames[i])
             local o = v and v.Value
-            if o and not S.isMe(o) then out[typeof(o) == "Instance" and o.Name or tostring(o)] = true end
+            if o and not S.isLocalPerson(o) then out[typeof(o) == "Instance" and o.Name or tostring(o)] = true end
         end
         return out
     end
@@ -25468,7 +25468,7 @@ do
         end
     end
     function S.mateAt(gen)
-        if gen == Cache.lastPositionedFarm or S.genSlotCount(gen) > 1 then return false end
+        if gen == Cache.lastPositionedFarm or S.machineSideCount(gen) > 1 then return false end
         scan()
         local now = tick()
         for _, q in pairs(M.near) do
@@ -25509,15 +25509,15 @@ local function push()
 local FREE, REACH, LONGEST, DROP = 3, K.tenGenR, 2.5, 10
 local FOUR = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 S.tenGenR, S.TEN_TW_GAP, S.TEN_HOP = REACH, 22, 18
-function S.tenMargin(x, z, y, list, need)
+function S.tendrilSafetyGap(x, z, y, list, need)
     local best = 60
     for _, h in ipairs(list) do
         if math.abs(h.Y - y) <= 40 then best = math.min(best, math.sqrt((h.X - x) ^ 2 + (h.Z - z) ^ 2) - need) end
     end
     return best
 end
-local function margin(p, list) return S.tenMargin(p.X, p.Z, p.Y, list, REACH) end
-function S.tenHazards(new)
+local function margin(p, list) return S.tendrilSafetyGap(p.X, p.Z, p.Y, list, REACH) end
+function S.tendrilDangers(new)
     local out = {}
     for _, t in ipairs(Cache.tendrilPositions) do
         local o = t.obj
@@ -25526,26 +25526,26 @@ function S.tenHazards(new)
             out[#out + 1] = b and b.Position or t.pos
         end
     end
-    if new and S.tenMargin(new.X, new.Z, new.Y, out, 0) >= 0.5 then out[#out + 1] = new end
+    if new and S.tendrilSafetyGap(new.X, new.Z, new.Y, out, 0) >= 0.5 then out[#out + 1] = new end
     return out
 end
 function S.tenIdle() return S.autoDistract == true and S.autoEnabled ~= true and not S.distractBusy and not S.machineFalling end
-function S.tenThreatAt(p) return p ~= nil and #Cache.tendrilPositions > 0 and margin(p, S.tenHazards()) < 0 end
-function S.tenThreatNow()
+function S.tendrilDangerAt(p) return p ~= nil and #Cache.tendrilPositions > 0 and margin(p, S.tendrilDangers()) < 0 end
+function S.tendrilDangerNow()
     local root = plr.Character and plr.Character.PrimaryPart
-    return root ~= nil and S.tenThreatAt(root.Position)
+    return root ~= nil and S.tendrilDangerAt(root.Position)
 end
-local function lift(root) return S.elevInside ~= nil and S.elevInside(root) end
-function S.tenPrioNow()
+local function lift(root) return S.standsInLift ~= nil and S.standsInLift(root) end
+function S.tendrilComesFirst()
     local root = plr.Character and plr.Character.PrimaryPart
-    if S.autoEnabled ~= true or S.safeHide ~= true or not root or lift(root) or not (S.tenPushBusy or S.tenThreatNow()) then return false end
+    if S.autoEnabled ~= true or S.safeHide ~= true or not root or lift(root) or not (S.tenPushBusy or S.tendrilDangerNow()) then return false end
     local ok, n = pcall(gcc)
     if ok and type(n) == "number" and n >= 1 then return true end
     return not (S.ddOwnsChase and S.ddOwnsChase())
 end
 local function denied()
-    if not (S.autoEnabled and S.safeHide or S.tenIdle()) or IsPanicActive() then return true end
-    return not S.tenPrioNow() and ((S.shActive and not S.shTeleporting) or S.shExiting == true or S.shFleeing == true)
+    if not (S.autoEnabled and S.safeHide or S.tenIdle()) or panicRunning() then return true end
+    return not S.tendrilComesFirst() and ((S.shActive and not S.shTeleporting) or S.shExiting == true or S.shFleeing == true)
 end
 
 local function scout(root)
@@ -25555,7 +25555,7 @@ local function scout(root)
     local ok, near = pcall(function() return S.FP.list(root.Position, 95) end)
     local op = OverlapParams.new()
     op.FilterType, op.FilterDescendantsInstances, op.RespectCanCollide, op.MaxParts = Enum.RaycastFilterType.Exclude, skip, true, 1
-    local e = { op = op, from = root.Position, near = ok and near or {}, speed = S.kmSpeed(root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")) }
+    local e = { op = op, from = root.Position, near = ok and near or {}, speed = S.allowedPace(root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")) }
     function e.ground(p)
         local hit = _q.Raycast(workspace, p + Vector3.new(0, 4, 0), Vector3.new(0, -(DROP + 14), 0), rp)
         return hit ~= nil and hit.Position.Y >= e.from.Y - DROP
@@ -25597,7 +25597,7 @@ local function straight(e, list, not2)
             local go = wall and math.min(far, wall.Distance - 2) or far
             local p = e.from + dir * go
             if go >= 5 and e.ground(p) then
-                local v = margin(p, list) + 0.3 * math.min(S.shNearestTwistedDist(p) or 60, 60) - 3 * math.max(0, S.TEN_TW_GAP - e.gap(p))
+                local v = margin(p, list) + 0.3 * math.min(S.hideNearestTwisted(p) or 60, 60) - 3 * math.max(0, S.TEN_TW_GAP - e.gap(p))
                 if not top or v > top then best, top = p, v end
             end
         end
@@ -25630,11 +25630,11 @@ local function run(root, new)
     local hum = root.Parent and _q.FindFirstChildOfClass(root.Parent, "Humanoid")
     local start, planT, way, dir = tick(), -1, {}, nil
     local markP, markT, bad, badT = root.Position, tick(), nil, 0
-    local hop = S.tenMargin(markP.X, markP.Z, markP.Y, S.tenHazards(new), 14) < 0
+    local hop = S.tendrilSafetyGap(markP.X, markP.Z, markP.Y, S.tendrilDangers(new), 14) < 0
     while hum and tick() - start < LONGEST do
         rs.Heartbeat:Wait()
         if not root.Parent or hum.Health <= 0 or denied() then return end
-        local p, now, list = root.Position, tick(), S.tenHazards(new)
+        local p, now, list = root.Position, tick(), S.tendrilDangers(new)
         new = nil
         if margin(p, list) >= FREE then return end
         if S.tenPushKick or not way[1] or (not way[2] and now >= planT) then
@@ -25661,21 +25661,21 @@ local function run(root, new)
         end
         local d = (way[1] - p) * Vector3.new(1, 0, 1)
         if d.Magnitude < 1.2 then table.remove(way, 1)
-        else dir = d.Unit; S.shVel(root, dir, S.kmSpeed(hum), true) end
+        else dir = d.Unit; S.hideVelocity(root, dir, S.allowedPace(hum), true) end
         if now - markT >= 0.6 then
             if (p - markP).Magnitude < 0.6 and dir then bad, badT, way = dir, now + 1.2, {} end
             markP, markT = p, now
         end
     end
 end
-function S.tenPushAway(root, new)
-    if not (root and root.Parent) or denied() or lift(root) or margin(root.Position, S.tenHazards(new)) >= 0 then return false end
+function S.tendrilShove(root, new)
+    if not (root and root.Parent) or denied() or lift(root) or margin(root.Position, S.tendrilDangers(new)) >= 0 then return false end
     if S.tenPushBusy then S.tenPushKick = true; return true end
     S.tenPushBusy = true
-    regSpawn(function()
+    noteTask(function()
         local ok, err = pcall(run, root, new)
         if not ok then S.Core.report("tendril run", err) end
-        if not S.shFleeing then S.shVelStop() end
+        if not S.shFleeing then S.hideVelocityEnd() end
         S.tenPushBusy, S.tenPushKick = false, false
     end)
     return true
@@ -25684,14 +25684,14 @@ local jumpT = 0
 S.Core.every("tendril dodge", 0.1, function()
     local root = plr.Character and plr.Character.PrimaryPart
     if not root or #Cache.tendrilPositions == 0 or (S.encounterActive and S.autoEncounter) then return end
-    if S.safeHide or S.tenIdle() then if not S.tenPushBusy then S.tenPushAway(root) end return end
-    if not S.autoDodgeTendrils or lift(root) or (S.shActive and not S.shTeleporting) or tick() - jumpT < 0.35 or not S.tenThreatNow() then return end
+    if S.safeHide or S.tenIdle() then if not S.tenPushBusy then S.tendrilShove(root) end return end
+    if not S.autoDodgeTendrils or lift(root) or (S.shActive and not S.shTeleporting) or tick() - jumpT < 0.35 or not S.tendrilDangerNow() then return end
     jumpT = tick()
     S.jumpClear(root)
 end, function() return not R.isR and (S.tenIdle() or S.autoEnabled == true) end)
 end
 push()
-local sf, Update, teardownRoomWatch = {}, nil, nil
+local sf, Update, endRoomWatch = {}, nil, nil
 local function eyes()
 local BLOT = { BlotHand = true, BlotHand_L = true, BlotHand_R = true, blotHandL = true, blotHandR = true }
 local BOSS = { TwistedDessa = true, DessaMonster = true, TwistedDioda = true, DiodaMonster = true }
@@ -25711,7 +25711,7 @@ local function me()
     if root and hum and hum.Health > 0 then return root, hum, ch end
     return nil
 end
-local function panicOn() local ok, v = pcall(IsPanicActive); return ok and v == true end
+local function panicHasStarted() local ok, v = pcall(panicRunning); return ok and v == true end
 local function where(e) return e.livePart and e.livePart.Parent and e.livePart.Position or e.pos end
 local function flat(a, b) return math.sqrt((a.X - b.X) ^ 2 + (a.Z - b.Z) ^ 2) end
 local function noTrip() S.ptpPend, S.ptpGen, S.ptpDone = false, nil, false end
@@ -25800,12 +25800,12 @@ local function jumpClear(root)
     local home = base ~= nil and R.ibb(base, root.Position)
     S.safeSptOk = home and #list > 0
     if not near then return end
-    local cf = home and R.fsbs(base, spots) or nil
+    local cf = home and R.seekHomeCorner(base, spots) or nil
     if not home then
         local p = freeGround(root, spots)
         cf = p and CFrame.new(p) * root.CFrame.Rotation
     end
-    if cf then WaitForSafeHideRelease(); root.CFrame = cf end
+    if cf then waitUntilUnhidden(); root.CFrame = cf end
 end
 S.jumpClear = jumpClear
 local function came(o, t)
@@ -25816,12 +25816,12 @@ local function came(o, t)
     local gen = R.gag() or S.activeGen
     if gen and gen.Parent and (_q.GetPivot(gen).Position - at).Magnitude <= K.tenGenR then
         letGo(gen)
-        ClearPositionedGen()
+        forgetPlacedMachine()
         noTrip()
     end
-    local ok, mine = pcall(S.elevOnTendrilSpawn, root, o, at)
+    local ok, mine = pcall(S.liftOnTendrilSpot, root, o, at)
     if (ok and mine) or not S.autoEnabled then return end
-    if S.safeHide then S.tenPushAway(root, at) else jumpClear(root) end
+    if S.safeHide then S.tendrilShove(root, at) else jumpClear(root) end
 end
 local function meet(d, known)
     if R.isR or not d.Parent or BOSS[d.Parent.Name] then return end
@@ -25844,7 +25844,7 @@ local function meet(d, known)
     end)
 end
 S.Core.World.watch("tendrils", { match = function(n) return BLOT[n] == true or R.TSet[n] == true end }, meet, function(d) meet(d, true) end)
-regC(workspace.DescendantRemoving, function(d)
+noteLink(workspace.DescendantRemoving, function(d)
     if next(ten) == nil then return end
     local hit = ten[d] ~= nil
     ten[d] = nil
@@ -25865,9 +25865,9 @@ end, function() return next(ten) ~= nil end)
 
 local function harmless(o, cfg)
     local n = o.Name
-    if n == "RazzleDazzleMonster" then return not _G.RZ.razzleThreat(o) end
-    if n == "RodgerMonster" then return not _G.RZ.rodgerThreat(o) end
-    if n == "GourdyMonster" and not S.gourdyThreat(o) then return true end
+    if n == "RazzleDazzleMonster" then return not _G.RZ.dangerFromRazzle(o) end
+    if n == "RodgerMonster" then return not _G.RZ.dangerFromRodger(o) end
+    if n == "GourdyMonster" and not S.dangerFromGourdy(o) then return true end
     if n == "GlistenMonster" and not (_q.GetAttribute(o, "GlistenActivated") == true and _q.GetAttribute(o, "GlistenInitialized") == true) then return true end
     if n == "AstroMonster" and _q.GetAttribute(o, "_StoryFace") == "Sleep" then return true end
     return cfg.farmIgnore == true
@@ -25876,7 +25876,7 @@ local function paintTwisted(o)
     local on, cfg = R.espe, R.mons[o.Name]
     if cfg then
         if on.monsters and not cfg.isGrab then Paint.twisted(o) end
-    elseif (BOSS[o.Name] or R.iumo(o)) and (on.unknownMonsters or on.monsters) then Paint.stranger(o) end
+    elseif (BOSS[o.Name] or R.isUnknownTwisted(o)) and (on.unknownMonsters or on.monsters) then Paint.stranger(o) end
 end
 local function describe(o, cfg, body)
     local tame, sleeps = harmless(o, cfg), o.Name == "AstroMonster" and _q.GetAttribute(o, "_StoryFace") == "Sleep"
@@ -25887,7 +25887,7 @@ local function describe(o, cfg, body)
         farmEligible = not tame, decodeEligible = not tame and not cfg.decodeIgnore, eggsonEligible = not cfg.eggsonIgnore and not sleeps,
     }
 end
-function S.seenNow(strict)
+function S.isSeenNow(strict)
     if S.brave() then return false end
     if gcc() >= C.chaseCountThreshold then return true, "chase" end
     local ch = plr.Character
@@ -25905,16 +25905,16 @@ function S.seenNow(strict)
             end
         end
     end
-    if root and S.pumpkinNear(root.Position, strict and (S.pumpkinRadius or 45) or 60) then return true, "pumpkin" end
+    if root and S.pumpkinClose(root.Position, strict and (S.pumpkinRadius or 45) or 60) then return true, "pumpkin" end
     return false
 end
-function S.monInDetector(p)
+function S.twistedInDetector(p)
     for _, e in ipairs(p and Cache.monsterPositions or {}) do
         if e.decodeEligible and S.monReach(e.model, where(e), p, e.detRadius) then return true, e end
     end
     return false
 end
-function S.shNearNow()
+function S.hideTwistedClose()
     local root = me()
     for _, e in ipairs(root and Cache.monsterPositions or {}) do
         if e.farmEligible and S.monReach(e.model, where(e), root.Position, e.decodeEligible and e.detRadius or 26, true) and _q.GetAttribute(e.model, "LostInterest") ~= true then return true, "near" end
@@ -25929,8 +25929,8 @@ local function isMachine(o)
 end
 local function machinesOf(room)
     local folder = _q.FindFirstChild(room, "Generators")
-    local list = _G.FlatGens(folder and _q.GetChildren(folder) or {})
-    for _, g in ipairs(_G.TotExtra(room, folder)) do list[#list + 1] = g end
+    local list = _G.flatMachines(folder and _q.GetChildren(folder) or {})
+    for _, g in ipairs(_G.moreTreatRooms(room, folder)) do list[#list + 1] = g end
     for g in pairs(Cache.totGens) do
         if not g.Parent then Cache.totGens[g] = nil elseif _q.IsDescendantOf(g, room) then list[#list + 1] = g end
     end
@@ -25954,14 +25954,14 @@ local function look(danger)
             local mf = _q.FindFirstChild(room, "Monsters")
             for _, o in ipairs(mf and _q.GetChildren(mf) or {}) do see(o) end
             for _, g in ipairs(machinesOf(room)) do
-                local dual = not had[g] and _q.IsA(g, "Model") and IsDualGen(g.Name)
+                local dual = not had[g] and _q.IsA(g, "Model") and isDoubleMachine(g.Name)
                 if not had[g] and _q.IsA(g, "Model") and (dual or isMachine(g)) then
                     had[g] = true
                     Paint.machine(g)
-                    local _, _, done = GetCachedGenStats(g)
+                    local _, _, done = rememberedMachineStats(g)
                     if _q.FindFirstChild(g, "Stats") and not done then
                         spots[g] = _q.GetPivot(g).Position
-                        if not IsConnieGen(g) and (not dual or (not IsDualGenFullyOccupied(g) and DualGenSlotUsable(g) ~= nil)) then machines[#machines + 1] = g end
+                        if not machineIsConnie(g) and (not dual or (not bothSidesTaken(g) and doubleSideFree(g) ~= nil)) then machines[#machines + 1] = g end
                     end
                 end
             end
@@ -25977,8 +25977,8 @@ local function look(danger)
         for _, p in ipairs(grabs) do
             if (p - root.Position).Magnitude < C.grabDodgeRange then
                 S.lastTeleport = tick()
-                if S.saferOwnsElev() then task.spawn(S.elevGo, root, base.CFrame + Vector3.new(0, 3, 0))
-                else R.TpTo(root, BuildOrientedCFrame((base.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position, base.CFrame)) end
+                if S.saferHasLift() then task.spawn(S.rideToLift, root, base.CFrame + Vector3.new(0, 3, 0))
+                else R.warpTo(root, turnedPoint((base.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position, base.CFrame)) end
                 break
             end
         end
@@ -26014,14 +26014,14 @@ local function enter(room)
         end)
     end
 end
-function teardownRoomWatch()
+function endRoomWatch()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     table.clear(conns)
 end
 local function newFloor(cr)
-    teardownRoomWatch()
+    endRoomWatch()
     S.forgetGen()
-    ClearPositionedGen()
+    forgetPlacedMachine()
     noTrip()
     S.noGenTPd, S.drainOn, S.activeGen, Cache.scanDirty, Cache.espDirty = false, false, nil, true, true
     for _, t in ipairs({ Cache.genLabelLastDist, Cache.genLabelLastState, Cache.genPivotCache, S.genUnsafeByTendril }) do table.clear(t) end
@@ -26030,8 +26030,8 @@ local function newFloor(cr)
     conns[#conns + 1] = cr.ChildRemoved:Connect(function() Cache.scanDirty = true end)
     for _, room in ipairs(_q.GetChildren(cr)) do if _q.IsA(room, "Model") then enter(room) end end
 end
-regC(workspace.ChildAdded, function(o) if o.Name == "CurrentRoom" then newFloor(o) end end)
-regC(workspace.ChildRemoved, function(o) if o.Name == "CurrentRoom" then newFloor(nil) end end)
+noteLink(workspace.ChildAdded, function(o) if o.Name == "CurrentRoom" then newFloor(o) end end)
+noteLink(workspace.ChildRemoved, function(o) if o.Name == "CurrentRoom" then newFloor(nil) end end)
 newFloor(_q.FindFirstChild(workspace, "CurrentRoom"))
 
 local function wipe(set, gone)
@@ -26082,38 +26082,38 @@ _G.ShutdownExtra = function()
     end
 end
 
-function S.shStopGen() letGo(R.gag()) end
-function S.shStopActions()
+function S.hideEndExtraction() letGo(R.gag()) end
+function S.hideEndActions()
     local root, hum = me()
     if root then hum:MoveTo(root.Position); hum:Move(Vector3.zero) end
-    S.shStopGen()
+    S.hideEndExtraction()
 end
-function S.shNoSpotFlee(root)
-    if S.elevEscapeBusy or S.frontBusy or panicOn() or S.elevEscapeWants() then return end
-    local d = S.shNearestTwistedDist(root.Position)
-    if not (d and d < 50) and not S.shNearNow() and S.shDetClear(root.Position) then return end
-    if tick() - (S.shNoSpotLogT or 0) > 3 then S.shNoSpotLogT = tick(); S.shLog("noSpot", d) end
+function S.hideRunWithoutSpot(root)
+    if S.elevEscapeBusy or S.frontBusy or panicHasStarted() or S.wantsLiftEscape() then return end
+    local d = S.hideNearestTwisted(root.Position)
+    if not (d and d < 50) and not S.hideTwistedClose() and S.shDetClear(root.Position) then return end
+    if tick() - (S.shNoSpotLogT or 0) > 3 then S.shNoSpotLogT = tick(); S.hideNote("noSpot", d) end
     if S.FP.pressed(root) and S.FP.leave(root, "nospot") then return end
-    S.shSidestep(root)
+    S.hideStepAside(root)
 end
 local stopT = 0
 S.Core.every("hide trigger", 0.03, function()
-    if S.shActive or S.shFleeing or S.encounterActive or S.wasteWalkActive or panicOn() or tick() < (S.shNoEnterUntil or 0) then return end
+    if S.shActive or S.shFleeing or S.encounterActive or S.wasteWalkActive or panicHasStarted() or tick() < (S.shNoEnterUntil or 0) then return end
     local root = me()
-    if not root or S.brave() or not (S.seenNow() or S.shNearNow() or not S.shDetClear(root.Position)) then return end
+    if not root or S.brave() or not (S.isSeenNow() or S.hideTwistedClose() or not S.shDetClear(root.Position)) then return end
     local base = R.fb()
     if base and R.ibb(base, root.Position) then return end
     local fresh = tick() - stopT > 0.5
-    if S.safeHideEnter(root, 3, 15, "seen") then
-        if fresh then stopT = tick(); S.shStopActions() end
+    if S.goIntoHiding(root, 3, 15, "seen") then
+        if fresh then stopT = tick(); S.hideEndActions() end
     else
-        if fresh then stopT = tick(); S.shStopGen() end
-        S.shNoSpotFlee(root)
+        if fresh then stopT = tick(); S.hideEndExtraction() end
+        S.hideRunWithoutSpot(root)
     end
 end, function() return S.safeHide == true and not R.isR end)
 local function mine()
     local g = S.fireStop and R.gag()
-    return g and g.Parent and IsValidGenModel(g) and g or nil
+    return g and g.Parent and looksLikeMachine(g) and g or nil
 end
 local function stopWork(g, home)
     sf.currentGen = g
@@ -26122,15 +26122,15 @@ local function stopWork(g, home)
     local root, base = me(), home and R.fb()
     if root and base and not R.ibb(base, root.Position) and tick() - (S.lastBaseTP or 0) >= C.baseTpLoopCd then
         S.lastBaseTP = tick()
-        TeleportToBaseWithRetry(root, base)
+        warpHomeRetrying(root, base)
     end
 end
-regC(plr:GetAttributeChangedSignal("ChaseCount"), function()
+noteLink(plr:GetAttributeChangedSignal("ChaseCount"), function()
     local g = gcc() >= C.chaseCountThreshold and not S.brave() and mine()
     if g then S.activeGen, S.activeGenT = g, tick(); stopWork(g, true) end
 end)
 S.Core.every("stop extracting", K.stopInt, function()
-    if S.seenNow() then S.autoFarmWarnUntil = tick() + 2.5 end
+    if S.isSeenNow() then S.autoFarmWarnUntil = tick() + 2.5 end
     local g = mine()
     if not g then
         sf.currentGen = nil
@@ -26139,34 +26139,34 @@ S.Core.every("stop extracting", K.stopInt, function()
     end
     S.activeGen, S.activeGenT = g, tick()
     local at, root = _q.GetPivot(g).Position, me()
-    local tendril, hand = IsTendrilNearGen(at)
+    local tendril, hand = tendrilAtMachine(at)
     if not (tendril or hand) and S.brave() then sf.currentGen = nil return end
-    local bad = gcc() >= C.chaseCountThreshold or tendril or hand or S.pumpkinThreat(at, 45) or (root and S.pumpkinThreat(root.Position, 45))
+    local bad = gcc() >= C.chaseCountThreshold or tendril or hand or S.dangerFromPumpkin(at, 45) or (root and S.dangerFromPumpkin(root.Position, 45))
     for _, e in ipairs(bad and {} or Cache.monsterPositions) do
         if e.decodeEligible and (where(e) - at).Magnitude <= K.monStopR and not S.walled(e.model, where(e), at) then bad = true; break end
     end
-    if bad or S.seenNow(true) or IsConnieGen(g) or S.monInDetector(at) or (root and S.monInDetector(root.Position)) then stopWork(g, bad) else sf.currentGen = nil end
+    if bad or S.isSeenNow(true) or machineIsConnie(g) or S.twistedInDetector(at) or (root and S.twistedInDetector(root.Position)) then stopWork(g, bad) else sf.currentGen = nil end
 end, function() return S.fireStop == true and not R.isR end)
 
 S.wasteLethalFar, S.wasteLethalRoute = 90, 45
-function S.shNearestOn() return tick() < (S.shNearestUntil or 0) or tick() < (S.shLagbackT or 0) + 8 end
-function S.wasteIsLethal(m)
+function S.hideNearestFirst() return tick() < (S.shNearestUntil or 0) or tick() < (S.shLagbackT or 0) + 8 end
+function S.burnIsDeadly(m)
     local cfg = m and R.mons[m.Name]
     return m ~= nil and (m.Name == "DyleMonster" or m.Name == "GourdyMonster" or m.Name == "DandyMonster" or (cfg ~= nil and cfg.espCategory == "lethal"))
 end
-function S.wasteFarFromLethal(p)
-    for _, e in ipairs(Cache.monsterPositions) do if S.wasteIsLethal(e.model) and flat(where(e), p) < S.wasteLethalFar then return false end end
+function S.burnSpotIsFar(p)
+    for _, e in ipairs(Cache.monsterPositions) do if S.burnIsDeadly(e.model) and flat(where(e), p) < S.wasteLethalFar then return false end end
     return true
 end
-function S.wasteFindTarget(root)
+function S.burnFindTwisted(root)
     local a, best, score = root.Position, nil, math.huge
     for _, e in ipairs(Cache.monsterPositions) do
         local m, cfg, b = e.model, R.mons[e.model.Name], where(e)
         local cost = flat(a, b) + (cfg and cfg.isThreat and 40 or 0)
-        if m.Parent and cfg and cost < score and not S.wasteIsLethal(m) and _q.GetAttribute(m, "LostInterest") ~= true and not (m.Name == "GlistenMonster" and harmless(m, cfg)) and S.wasteFarFromLethal(b) then
+        if m.Parent and cfg and cost < score and not S.burnIsDeadly(m) and _q.GetAttribute(m, "LostInterest") ~= true and not (m.Name == "GlistenMonster" and harmless(m, cfg)) and S.burnSpotIsFar(b) then
             local way, free = (b - a) * Vector3.new(1, 0, 1), true
             for _, o in ipairs(Cache.monsterPositions) do
-                if S.wasteIsLethal(o.model) then
+                if S.burnIsDeadly(o.model) then
                     local q = where(o)
                     local k = way.Magnitude > 0.1 and math.clamp((q - a):Dot(way) / way:Dot(way), 0, 1) or 0
                     free = free and flat(q, a + way * k) >= S.wasteLethalRoute
@@ -26181,12 +26181,12 @@ local function wasteStep(w)
     local root, hum = me()
     if not root then return "abort" end
     if (S.wasteHealT or 0) >= w.start and S.safeHide and not S.shActive then return "healed" end
-    if not (S.autoWasteHeals and S.drainHunt and S.safeHide) or S.shActive or S.encounterActive or panicOn() then return "abort" end
+    if not (S.autoWasteHeals and S.drainHunt and S.safeHide) or S.shActive or S.encounterActive or panicHasStarted() then return "abort" end
     local now, body = tick(), w.target.Parent and bodyOf(w.target)
     if now - w.start > 25 or not body then return "failed" end
     local p, q = root.Position, body.Position
     for _, e in ipairs(Cache.monsterPositions) do
-        if S.wasteIsLethal(e.model) and ((where(e) - p).Magnitude < e.detRadius + 10 or flat(where(e), q) < 60) then return "danger" end
+        if S.burnIsDeadly(e.model) and ((where(e) - p).Magnitude < e.detRadius + 10 or flat(where(e), q) < 60) then return "danger" end
     end
     if flat(p, q) < 3 then
         w.there = w.there or now
@@ -26196,19 +26196,19 @@ local function wasteStep(w)
     end
     w.there = nil
     if now - w.moveT > 0.2 then w.moveT = now; hum:MoveTo(Vector3.new(q.X, p.Y, q.Z)) end
-    if not S.sprintReal() and now - w.runT > 0.15 then w.runT = now; S.shSprintOwned = true; pcall(R.FSprt, true) end
+    if not S.reallySprinting() and now - w.runT > 0.15 then w.runT = now; S.shSprintOwned = true; pcall(R.dashStraight, true) end
     if (p - w.p).Magnitude > 1.5 then w.p, w.t = p, now elseif now - w.t > 3 then return "failed" end
     return nil
 end
 local walkId = 0
-function S.wasteWalkStart(root)
+function S.burnWalk(root)
     if S.wasteWalkActive then return true end
-    local target = S.wasteFindTarget(root)
+    local target = S.burnFindTwisted(root)
     if not target then return false end
     walkId += 1
     local id, w = walkId, { target = target, start = tick(), moveT = 0, runT = 0, p = root.Position, t = tick() }
     S.wasteWalkActive, S.wasteTarget, S.wasteHealT = true, target, nil
-    regSpawn(function()
+    noteTask(function()
         local how
         repeat
             task.wait(0.05)
@@ -26223,8 +26223,8 @@ function S.wasteWalkStart(root)
         if at then hum:MoveTo(at.Position) end
         if at and (how == "healed" or how == "danger") and S.safeHide and not S.shActive then
             S.shNearestUntil, S.shNoEnterUntil = tick() + 12, nil
-            pcall(S.safeHideEnter, at, 3, 15, "seen")
-        elseif not S.shActive then pcall(S.shSprintStop) end
+            pcall(S.goIntoHiding, at, 3, 15, "seen")
+        elseif not S.shActive then pcall(S.hideSprintEnd) end
     end)
     return true
 end
@@ -26236,19 +26236,19 @@ local function wasteHunt(root, panic, heals)
         return false
     end
     label("drainLbl", "- Auto Waste Heals: ACTIVE ( heals: " .. heals .. " )", Th.orange)
-    if plr.Character then TryWasteHeal(plr.Character) end
+    if plr.Character then burnHeal(plr.Character) end
     if not floorOn() or tick() - (S.drainHuntLastTP or 0) < (C.drainHuntDelay or 1) then return true end
     if S.safeHide and tick() - (S.wasteWalkFailT or 0) > 10 then
         if S.wasteWalkActive or S.shActive or S.shExiting or S.shTweening then return true end
-        if S.wasteWalkStart(root) then
+        if S.burnWalk(root) then
             label("drainLbl", "- Auto Waste Heals: Walking to a twisted (Safe Hide)", Th.orange)
             return true
         end
     end
     local body = R.fsm(root)
-    if body and S.wasteFarFromLethal(body.Position) then
+    if body and S.burnSpotIsFar(body.Position) then
         S.drainHuntLastTP = tick()
-        R.TpTo(root, BuildOrientedCFrame((body.CFrame * CFrame.new(0, 2, 0)).Position, body.CFrame))
+        R.warpTo(root, turnedPoint((body.CFrame * CFrame.new(0, 2, 0)).Position, body.CFrame))
         label("drainLbl", "- Auto Waste Heals: Teleporting to safe monster", Th.orange)
         return true
     end
@@ -26262,15 +26262,15 @@ local shop = _G.ABW
 S.act = S.Core.worker("farm step")
 S.ACT_MAX = 75
 local function work(root, base, panic, danger, floor, gen, pumpkin)
-    if S.autoEnabled and S.elevOwnsPlayer(root) then
-        pcall(S.elevReleaseFarm)
+    if S.autoEnabled and S.liftHasPlayer(root) then
+        pcall(S.liftFreesFarm)
         return
     end
     local Move = S.Core.Move
     local turn, who = Move.acquire("farm", Move.PRIO.farm, S.ACT_MAX, nil, true)
     if not turn then S.farmWhy, S.farmWhyT = "waiting for " .. tostring(who), tick(); return end
     local ok, err = xpcall(function()
-        if not (S.forceHideActive or S.floorStopActive) then DoNormalAutoFarm(root, base, danger, panic, floor, gen, pumpkin) end
+        if not (S.forceHideActive or S.floorStopActive) then farmStep(root, base, danger, panic, floor, gen, pumpkin) end
     end, function(e) return tostring(e):find("STALE_STEP", 1, true) and "STALE_STEP" or debug.traceback(tostring(e), 2) end)
     turn.release()
     if not ok and err ~= "STALE_STEP" then S.dbgLastFarmErr = err; S.Core.report("farm", err) end
@@ -26295,74 +26295,74 @@ local function seenOften(danger)
     for _, t in ipairs(last.seen or {}) do if now - t <= (C.seenHideWindow or 10) then list[#list + 1] = t end end
     list[#list + 1] = now
     last.seen = list
-    if #list >= (C.seenHideCount or 3) then last.seen = nil; TriggerForceHide() end
+    if #list >= (C.seenHideCount or 3) then last.seen = nil; hideRightNow() end
 end
 local function opened(gen)
     Cache.lastPositionedFarm, S.lastFarmTeleport = nil, 0
     S.Core.World.sweepSoon()
-    if not S.pickupEnabled or S.pickingUp or gen or S.pickupFloorBlocked() then return end
-    if S.autoEncounter and S.trigOk("encounter") and _G.AE and _G.AE.busy() then return end
-    local items = guarded("items", S.pickableItems)
-    if items and #items > 0 then regSpawn(function() local root = me(); if root then guarded("pickup", RunPickupBatch, root) end end) end
+    if not S.pickupEnabled or S.pickingUp or gen or S.floorForbidsPickup() then return end
+    if S.autoEncounter and S.ruleAllows("encounter") and _G.AE and _G.AE.busy() then return end
+    local items = guarded("items", S.itemsWorthTaking)
+    if items and #items > 0 then noteTask(function() local root = me(); if root then guarded("pickup", collectBatch, root) end end) end
 end
 local function runOnMachine(gen)
-    local want = S.autoSprint and gen ~= nil and S.playerOnTreadmill(gen)
-    if want and not S.sprintLoopActive then R.StrSL()
+    local want = S.autoSprint and gen ~= nil and S.someoneOnTreadmill(gen)
+    if want and not S.sprintLoopActive then R.beginDashLoop()
     elseif not want and S.sprintLoopActive then
-        R.StSL()
-        if S.isSprinting then pcall(R.FSprt, false) end
+        R.endDashLoop()
+        if S.isSprinting then pcall(R.dashStraight, false) end
     end
 end
 local function errands(root, acting)
-    local gifts = S.autoGiftPresents and S.eventPrioOn()
-    if gifts then S.safeErrand("gift presents", S.giftTP) end
-    if S.autoPickupPresents or S.autoPlacePresents then S.safeErrand("presents", S.presentsTP) end
-    if S.autoGiftPresents and not gifts then S.safeErrand("gift presents", S.giftTP) end
-    if S.autoPickupTapeSupply then S.safeErrand("tape supply", S.tokenTP) end
+    local gifts = S.autoGiftPresents and S.eventFirstEnabled()
+    if gifts then S.tripIsSafe("gift presents", S.warpForGift) end
+    if S.autoPickupPresents or S.autoPlacePresents then S.tripIsSafe("presents", S.warpForPresents) end
+    if S.autoGiftPresents and not gifts then S.tripIsSafe("gift presents", S.warpForGift) end
+    if S.autoPickupTapeSupply then S.tripIsSafe("tape supply", S.warpForToken) end
     local buy = S.buyOn()
-    if buy and not acting then DoAutoBuyV15(root) end
+    if buy and not acting then shopStep(root) end
     if last.buy and not buy then shop.active, shop.wasOpen = false, false end
     last.buy = buy
-    updateDandyInvisWallCollision(buy or R.idso() or false)
+    passShopWalls(buy or R.isStoreOpen() or false)
 end
-local function chasedNow(root, base, danger, panic, moving)
+local function isHuntedNow(root, base, danger, panic, moving)
     local seen = (S.safeTp or S.safeHide) and danger and not panic
     label("hideLbl", seen and "- Seen: Yes" or "- Seen: No", seen and Th.red or Th.mgray)
     if not seen or moving then return end
     if S.safeHide then
-        if not S.shActive and S.pumpkinThreat(root.Position, 45) then last.pumpkin = tick() end
-        S.safeHideEnter(root, 3, 15, (tick() - (last.pumpkin or 0) < 2 or #S.rollingPumpkins() > 0) and "pumpkin" or "seen")
+        if not S.shActive and S.dangerFromPumpkin(root.Position, 45) then last.pumpkin = tick() end
+        S.goIntoHiding(root, 3, 15, (tick() - (last.pumpkin or 0) < 2 or #S.pumpkinsRolling() > 0) and "pumpkin" or "seen")
     elseif base and not R.ibb(base, root.Position) and tick() - (last.home or 0) >= C.iconLoopDelay then
         last.home = tick()
-        TeleportToBaseWithRetry(root, base)
+        warpHomeRetrying(root, base)
     end
 end
 local function panicHome(root, moving, busy)
     if not (S.autoPanicTp and not moving and not S.pickingUp and not busy) then return end
-    local to, cool = S.panicDest() or R.fpb(), C.panicCooldown or 1
-    if to and not S.panicLate() and not (shop.active or shop.storeConn) and tick() - (last.panicT or 0) >= cool
+    local to, cool = S.panicGoal() or R.fpb(), C.panicCooldown or 1
+    if to and not S.panicAlmostOver() and not (shop.active or shop.storeConn) and tick() - (last.panicT or 0) >= cool
         and not (R.ibb(to, root.Position) and math.abs(root.Position.Y - to.Position.Y) < 15) then
         last.panicT = tick()
-        local cf = S.elevFrontCF(to, (to.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position)
-        if not (S.breakRoomPanic() and S.panicTpMethod(root, cf)) then R.TpTo(root, cf) end
+        local cf = S.pointBeforeLift(to, (to.CFrame * CFrame.new(0, C.teleportHeight, 0)).Position)
+        if not (S.panicInBreakRoom() and S.panicWarpWay(root, cf)) then R.warpTo(root, cf) end
     end
-    local real = S.autoEnabled and not S.labsPanicBase() and S.realElevBase()
-    if real and root.Parent and root.Position.Y < real.Position.Y and tick() - (last.belowT or 0) >= cool and not S.onFakeFloor(root) then
+    local real = S.autoEnabled and not S.labPanicSpot() and S.trueLiftFloor()
+    if real and root.Parent and root.Position.Y < real.Position.Y and tick() - (last.belowT or 0) >= cool and not S.standsOnFalseFloor(root) then
         last.belowT = tick()
-        WaitForSafeHideRelease()
-        S.panicElevGo(root, S.elevFrontCF(real, real.Position + Vector3.new(0, 4, 0)))
+        waitUntilUnhidden()
+        S.panicRideToLift(root, S.pointBeforeLift(real, real.Position + Vector3.new(0, 4, 0)))
     end
 end
 local function mustWait(root, base, moving)
-    local ring = S.autoEnabled and not moving and guarded("rings", S.threatPartGuard, root) == true
-    if S.shBusy() or ring then return true end
+    local ring = S.autoEnabled and not moving and guarded("rings", S.watchDangerParts, root) == true
+    if S.hideIsBusy() or ring then return true end
     if not (S.safeHide and S.autoEnabled) then return false end
     if tick() - (S.shLastExit or 0) < (S.allFar() and 0.3 or 1.5) then return true end
     return not (base and R.ibb(base, root.Position)) and not S.brave() and guarded("clear", S.shDetClear, root.Position) == false
 end
 local function numbers(root, inv, chase, danger, gen, heals)
     label("eyeLbl", "Chase Count: " .. chase, danger and Th.red or Th.lgray)
-    if not IsInChaseClearWait() then label("chaseLbl", "- Chase Count: " .. chase, danger and Th.red or Th.mgray) end
+    if not waitingAfterChase() then label("chaseLbl", "- Chase Count: " .. chase, danger and Th.red or Th.mgray) end
     local stop = sf.currentGen ~= nil and sf.currentGen == gen
     label("interactLbl", "Auto stop Extracting: " .. (stop and "ACTIVE" or "READY"), stop and Th.red or Th.yellow)
     label("tendrilLbl", "Tendrils: " .. (#Cache.tendrilPositions - (S.cachedBlotCount or 0)) .. "   Blot Hands: " .. (S.cachedBlotCount or 0))
@@ -26381,26 +26381,26 @@ function Update()
     Prev.cuStamina, Prev.cuFloorVal = R.gcs(), R.gfv()
     if gen then
         S.noGenTPd = false
-        if IsValidGenModel(gen) then S.activeGen, S.activeGenT = gen, tick() end
+        if looksLikeMachine(gen) then S.activeGen, S.activeGenT = gen, tick() end
     end
     newWork(gen)
-    local danger, chased, chase, pumpkin = GetDangerState()
-    UpdateChaseClearState(chase)
+    local danger, chased, chase, pumpkin = dangerLevel()
+    followChase(chase)
     if S.forceHideActive and (S.safeHide or S.shActive) then S.forceHideActive, S.forceHideUntil = false, 0 end
     seenOften(danger)
     if R.isR then return end
-    local panic, floor, on = IsPanicActive(), Prev.cuFloorVal, floorOn()
+    local panic, floor, on = panicRunning(), Prev.cuFloorVal, floorOn()
     local start = on and not last.floor
     last.floor = on
     if start or tick() - lookT >= (Cache.scanDirty and 0.3 or K.worldScanSecs) then guarded("look", look, danger) end
     if start then opened(gen) end
-    S.autoUseHalf, S.autoUseDanger = UpdateGenUI(gen), chased
-    local heals = UpdateInventoryUI(inv)
-    UpdateDecodingUI(gen, root, base, danger)
+    S.autoUseHalf, S.autoUseDanger = refreshMachineText(gen), chased
+    local heals = refreshBagText(inv)
+    refreshExtractingText(gen, root, base, danger)
     runOnMachine(gen)
-    if S.act.busy and S.act.age() > S.ACT_MAX and not S.elevMoving() then S.act.letGo("over " .. S.ACT_MAX .. " s") end
+    if S.act.busy and S.act.age() > S.ACT_MAX and not S.liftIsMoving() then S.act.letGo("over " .. S.ACT_MAX .. " s") end
     local acting = S.act.busy
-    local moving = acting and S.elevMoving()
+    local moving = acting and S.liftIsMoving()
     label("panicLbl", "- Panic: " .. (panic and "ACTIVE" or "waiting"), panic and Th.red or Th.mgray)
     label("elevLbl", base and "- Fake Elevator (" .. math.floor((root.Position - base.Position).Magnitude) .. " studs)" or "- Fake Elevator: SEARCHING...", base and Th.lgray or Th.orange)
     if not acting and wasteHunt(root, panic, heals) then
@@ -26409,14 +26409,14 @@ function Update()
         return
     end
     errands(root, acting)
-    chasedNow(root, base, danger, panic, moving)
-    local meeting = S.autoEncounter and S.autoEnabled and S.trigOk("encounter") and _G.AE ~= nil and _G.AE.busy ~= nil and _G.AE.busy()
+    isHuntedNow(root, base, danger, panic, moving)
+    local meeting = S.autoEncounter and S.autoEnabled and S.ruleAllows("encounter") and _G.AE ~= nil and _G.AE.busy ~= nil and _G.AE.busy()
     if panic then panicHome(root, moving, meeting) end
     if not meeting then
         S.encounterStartTime = nil
-        if S.autoEncounter and S.autoEnabled and S.trigOk("encounter") then S.encounterActive = false end
+        if S.autoEncounter and S.autoEnabled and S.ruleAllows("encounter") then S.encounterActive = false end
     end
-    if S.autoEnabled then guarded("connie", S.connieStop) end
+    if S.autoEnabled then guarded("connie", S.mustLeaveConnie) end
     if mustWait(root, base, moving) then
         if not acting then
             Cache.lastPositionedFarm = nil
@@ -26430,13 +26430,13 @@ function Update()
 end
 end
 eyes()
-regSpawn(function()
+noteTask(function()
 S.Core.every("use items", 0.1, function()
     local char = plr.Character
     if not (char and char.PrimaryPart) then return end
     local ok, err = pcall(function()
         Prev.cuStamina = R.gcs()
-        DoAutoUseItems(R.gag(), S.autoUseHalf, S.autoUseDanger, char)
+        itemStep(R.gag(), S.autoUseHalf, S.autoUseDanger, char)
     end)
     if not ok then S.Core.report("use items", err) end
 end, function() return S.autoUseItems and not R.isR end)
@@ -26455,7 +26455,7 @@ do
     S.Core.root:onStop(function()
         sf.loopActive = false
         S.noVeePopups(false)
-        teardownRoomWatch()
+        endRoomWatch()
     end)
 end
 end)
@@ -26474,7 +26474,7 @@ local function wants(kind) return S.X and S.X.textAll or asked(kind) or SAME[kin
 
 local function value(from, name) local v = from and _q.FindFirstChild(from, name); return v and _q.IsA(v, "ValueBase") and v.Value or nil end
 local function filled(from, name) local v = value(from, name); return type(v) == "string" and v ~= "" and v ~= "None" and v or nil end
-function S.researchOf(name)
+function S.researchFor(name)
     local data = _q.FindFirstChild(game:GetService("ReplicatedStorage"), "PlayerData")
     local mine = data and _q.FindFirstChild(data, tostring(plr.UserId))
     local book = mine and _q.FindFirstChild(mine, "Research")
@@ -26486,8 +26486,8 @@ function S.researchOf(name)
     end
     return 0
 end
-function S.researchLine(name)
-    local v = S.researchOf(name)
+function S.researchText(name)
+    local v = S.researchFor(name)
     return v and ("Research: %s%%"):format(tostring(math.floor(math.min(v, 100) * 10 + 0.5) / 10)) or "Research: N/A"
 end
 local SAY = {}
@@ -26509,7 +26509,7 @@ function SAY.players(ch, p)
     local has = {}
     for i = 1, 4 do
         local it = filled(bag, "Slot" .. i) or filled(bag, "Item" .. i)
-        if it then has[#has + 1] = S.itemDisplayName(it) end
+        if it then has[#has + 1] = S.itemTitle(it) end
     end
     if #has > 0 then out[#out + 1] = "Items: " .. table.concat(has, ", ") end
     local hum = _q.FindFirstChildOfClass(ch, "Humanoid")
@@ -26517,16 +26517,16 @@ function SAY.players(ch, p)
     if pins then out[#out + 1] = "Trinkets: " .. (filled(pins, "Trinket1") or "None") .. ", " .. (filled(pins, "Trinket2") or "None") end
     return table.concat(out, "\n")
 end
-function SAY.monsters(m) return "Twisted " .. R.cn(m.Name) .. "\n" .. S.researchLine(m.Name) end
+function SAY.monsters(m) return "Twisted " .. R.cn(m.Name) .. "\n" .. S.researchText(m.Name) end
 SAY.unknownMonsters = SAY.monsters
-function SAY.ignoredMonsters(m) return R.cn(m.Name) .. "\n" .. S.researchLine(m.Name) end
+function SAY.ignoredMonsters(m) return R.cn(m.Name) .. "\n" .. S.researchText(m.Name) end
 function SAY.tendrils() return "Twisted Tendril" end
 function SAY.ichorlings() return "Ichorling" end
-function SAY.items(it) return S.itemDisplayName(it.Name) end
+function SAY.items(it) return S.itemTitle(it.Name) end
 function SAY.researchCapsule(it)
     local whose = filled(_q.FindFirstChild(it, "Prompt"), "Monster")
     if not whose then local v = _q.FindFirstChild(it, "Monster", true); whose = v and filled(v.Parent, "Monster") end
-    return ("%s\nFrom: %s\n%s"):format(S.itemDisplayName(it.Name), whose and R.cn(whose) or "Unknown", whose and S.researchLine(whose) or "Research: N/A")
+    return ("%s\nFrom: %s\n%s"):format(S.itemTitle(it.Name), whose and R.cn(whose) or "Unknown", whose and S.researchText(whose) or "Research: N/A")
 end
 
 local function bodyOf(o)
@@ -26535,7 +26535,7 @@ local function bodyOf(o)
 end
 local function kindOf(m)
     local cfg = R.mons[m.Name]
-    if not cfg then return (NEVER[m.Name] or R.iumo(m)) and "unknownMonsters" or nil end
+    if not cfg then return (NEVER[m.Name] or R.isUnknownTwisted(m)) and "unknownMonsters" or nil end
     if m.Name == "GlistenMonster" then
         return _q.GetAttribute(m, "GlistenActivated") == true and _q.GetAttribute(m, "GlistenInitialized") == true and "monsters" or "ignoredMonsters"
     end
@@ -26543,7 +26543,7 @@ local function kindOf(m)
 end
 local function finished(g)
     if not (S.espHideDone and S.espHideDone.generators) then return false end
-    local ok, _, _, done = pcall(GetCachedGenStats, g)
+    local ok, _, _, done = pcall(rememberedMachineStats, g)
     return ok and done == true
 end
 local function everything(see)
@@ -26618,7 +26618,7 @@ if R.isR then
 end
 end
 labels()
-regSpawn(function()
+noteTask(function()
 S.Core.World.watch("lift block", { names = { NoClip_Collider = true } }, function(o)
     if _q.FindFirstAncestor(o, K.fakeElevMdl) then task.defer(pcall, o.Destroy, o) end
 end, true)
@@ -26630,7 +26630,7 @@ local LOOK = { stay = 0.8, MIN = 0.25, MAX = 1.2, ICE = 0.65, TIMES = 3, IDLE = 
 S.AELook = LOOK
 local function lookFor(e, before)
     local s = math.min(LOOK.stay * (1 + 0.4 * before), LOOK.MAX)
-    return S.icedOver() and math.max(s, LOOK.ICE) or s
+    return S.floorIsFrozen() and math.max(s, LOOK.ICE) or s
 end
 local function noticed(took) LOOK.stay = math.clamp(took * 1.15 + 0.05, LOOK.MIN, LOOK.stay + 0.2) end
 local DEADLY = { DyleMonster = true, DandyMonster = true }
@@ -26655,7 +26655,7 @@ local function chasesOther(m)
     for _, p in ipairs(Plrs:GetPlayers()) do if p ~= plr and named(v, p.Name) then return true end end
     return false
 end
-local function astroAsleep(m) return m ~= nil and m.Name == "AstroMonster" and _q.GetAttribute(m, "_StoryFace") == "Sleep" and IsPanicActive() end
+local function astroAsleep(m) return m ~= nil and m.Name == "AstroMonster" and _q.GetAttribute(m, "_StoryFace") == "Sleep" and panicRunning() end
 
 local roofRay, roofT = RaycastParams.new(), 0
 roofRay.FilterType = Enum.RaycastFilterType.Exclude
@@ -26705,7 +26705,7 @@ local function sweep()
     local root = me()
     if not root or not plate.Parent or not over(root, plate.Position) or tick() - leftT > 120 then plate:Destroy(); plate = nil end
 end
-_G.TrackConn(rs.Heartbeat:Connect(function()
+_G.holdLink(rs.Heartbeat:Connect(function()
     if not spot or not S.encounterActive or S.shActive or S.shFleeing then return end
     local root = me()
     if not root or not over(root, spot - Vector3.new(0, 8, 0)) and not over(root, spot) then return end
@@ -26734,7 +26734,7 @@ local function prospects(all)
         local m, c = e.m, e.cfg
         local n = m.Name
         local skip = NEVER[n] or not e.at.Parent or astroAsleep(m) or c and (c.isGrab or c.farmIgnore or c.aeIgnore)
-            or S.excludeFullResearch and (S.researchOf(n) or 0) >= 100
+            or S.excludeFullResearch and (S.researchFor(n) or 0) >= 100
             or not all and (met[m] or S.aeBlacklist and S.aeBlacklist[n])
         if not skip and n == "GourdyMonster" then
             local st = _q.FindFirstChild(m, "GourdyState")
@@ -26756,17 +26756,17 @@ local function nearest(list, root, no)
 end
 
 local function clearOf(at)
-    if not S.elevTenNear or not S.elevTenNear(at) then return at end
+    if not S.tendrilAtLift or not S.tendrilAtLift(at) then return at end
     for r = 8, 18, 5 do
         for i = 0, 7 do
             local p = at + CFrame.Angles(0, i * math.pi / 4, 0) * Vector3.new(r, 0, 0)
-            if not S.elevTenNear(p) then return p end
+            if not S.tendrilAtLift(p) then return p end
         end
     end
     return nil
 end
 local function above(e)
-    WaitForSafeHideRelease()
+    waitUntilUnhidden()
     local root, hum = me()
     if not root or not e.m.Parent or grabbers() then return end
     local p, up = e.at.Position, meet.lift(root)
@@ -26777,19 +26777,19 @@ local function above(e)
     end
     local at = clearOf(Vector3.new(p.X, y + up, p.Z))
     if not at then
-        local pad = S.emergencyBasePart()
-        if pad and not S.onPanicHidePart(root, pad) then R.TpTo(root, S.panicHideCF(pad)) end
+        local pad = S.backupFloorPart()
+        if pad and not S.standsOnPanicSpot(root, pad) then R.warpTo(root, S.panicSpotPoint(pad)) end
         return
     end
     lay(at - Vector3.new(0, up, 0))
-    R.TpTo(root, CFrame.new(at))
+    R.warpTo(root, CFrame.new(at))
     hum:MoveTo(at)
 end
 local baits, opened = {}, setmetatable({}, { __mode = "k" })
 S.Core.World.watch("rodger's bait", { names = { FakeCapsule = true } }, function(o) baits[o] = true end, true)
 local function promptIn(o) return _q.IsA(o, "ProximityPrompt") and o or _q.FindFirstChildWhichIsA(o, "ProximityPrompt", true) end
 local function nextBait(root)
-    if S.aeBlacklist and S.aeBlacklist.RodgerMonster or S.excludeFullResearch and (S.researchOf("RodgerMonster") or 0) >= 100 then return nil end
+    if S.aeBlacklist and S.aeBlacklist.RodgerMonster or S.excludeFullResearch and (S.researchFor("RodgerMonster") or 0) >= 100 then return nil end
     local best, top
     for o in pairs(baits) do
         if not o.Parent then baits[o] = nil
@@ -26810,16 +26810,16 @@ local function rodgerUp(at)
 end
 local function openBait(root, b)
     opened[b.o] = (opened[b.o] or 0) + 1
-    WaitForSafeHideRelease()
+    waitUntilUnhidden()
     leave0()
     local okPing, ping = pcall(function() return plr:GetNetworkPing() end)
     local till = tick() + math.clamp((okPing and tonumber(ping) or 0.1) * 2 + 0.3, 0.4, 1)
-    local u, won = S.underBegin(), false
+    local u, won = S.goBelowFloor(), false
     local ok, err = pcall(function()
         repeat
-            local to = S.underAt(root, b.at)
+            local to = S.belowFloorAt(root, b.at)
             if (root.Position - to).Magnitude > 3 then
-                S.icedRelay(root, to)
+                S.crossIceInSteps(root, to)
                 root.CFrame, root.AssemblyLinearVelocity = CFrame.new(to), Vector3.zero
             end
             if b.p.Parent and b.p.Enabled then S.promptNow(b.p) end
@@ -26827,10 +26827,10 @@ local function openBait(root, b)
             won = not _q.IsDescendantOf(b.o, workspace) or not (b.p.Parent and b.p.Enabled) or rodgerUp(b.at)
         until won or tick() >= till or me() ~= root
     end)
-    S.underEnd(u)
-    local now0, pad = me(), S.emergencyBasePart()
+    S.comeBackUp(u)
+    local now0, pad = me(), S.backupFloorPart()
     if now0 and pad then
-        now0.CFrame, now0.AssemblyLinearVelocity = S.panicHideCF(pad), Vector3.zero
+        now0.CFrame, now0.AssemblyLinearVelocity = S.panicSpotPoint(pad), Vector3.zero
     end
     if not ok then S.Core.report("rodger's bait", err) end
     if won then opened[b.o] = 9; S.baitsOpened = (S.baitsOpened or 0) + 1 end
@@ -26839,19 +26839,19 @@ end
 local function toLift(root)
     local base = R.fb()
     if not (base and base.Parent) then return false end
-    if R.ibb(base, root.Position) or S.onFakeFloor(root) then return true end
-    if S.shActive then S.safeHideExit(true) end
-    return TeleportToBaseWithRetry(root, base) == true
+    if R.ibb(base, root.Position) or S.standsOnFalseFloor(root) then return true end
+    if S.shActive then S.comeOutOfHiding(true) end
+    return warpHomeRetrying(root, base) == true
 end
 local function shelter(root)
-    if gourdy or IsPanicActive() then toLift(root)
-    elseif S.safeHide and S.safeHideEnter then S.safeHideEnter(root, 3, 15, "seen") end
+    if gourdy or panicRunning() then toLift(root)
+    elseif S.safeHide and S.goIntoHiding then S.goIntoHiding(root, 3, 15, "seen") end
 end
 
 local lookT, idleStep = 0, 0
 local target, since, startT, done, yielded, idleT, manual = nil, 0, nil, false, false, nil, false
 local floorT, panicT, stepT = nil, 0, 0
-local function wanted() return S.autoEncounter and S.autoEnabled and S.trigOk("encounter") end
+local function wanted() return S.autoEncounter and S.autoEnabled and S.ruleAllows("encounter") end
 local function othersHave() for _, e in ipairs(prospects()) do if chasesOther(e.m) then return true end end return false end
 local function rest() target, startT = nil, nil; if spot then leave() end; if not manual then S.encounterActive = false end end
 local function finish(root)
@@ -26861,18 +26861,18 @@ local function finish(root)
 end
 function meet.busy()
     if manual then return true end
-    if S.panicLate() or done or yielded or grabbers() then idleT = nil; return false end
-    if target or S.encounterActive or S.floorIdle() or R.IDec() or othersHave() or nextBait() then idleT = nil; return true end
+    if S.panicAlmostOver() or done or yielded or grabbers() then idleT = nil; return false end
+    if target or S.encounterActive or S.floorIsQuiet() or R.amExtracting() or othersHave() or nextBait() then idleT = nil; return true end
     idleT = idleT or tick()
     if tick() - idleT > 20 then done, idleT = true, nil; return false end
     return true
 end
-function S.aeRunning() return S.encounterActive == true or (wanted() and R.ifa() and meet.busy()) or false end
+function S.encounterBusy() return S.encounterActive == true or (wanted() and R.ifa() and meet.busy()) or false end
 
 local function step()
     sweep()
     if manual then return end
-    local now, panic = tick(), IsPanicActive()
+    local now, panic = tick(), panicRunning()
     if not target and now - idleStep < LOOK.IDLE then return end
     idleStep = now
     local dt = math.min(now - stepT, 0.5)
@@ -26888,10 +26888,10 @@ local function step()
     if not wanted() then done, yielded = false, false; if target or S.encounterActive then rest() end; return end
     local root = me()
     if not root then return end
-    if S.panicLate() then rest(); return end
+    if S.panicAlmostOver() then rest(); return end
     if grabbers() then if target or S.encounterActive then finish(root) end; return end
     if done then return end
-    if not panic and (R.IDec() or S.decodingActive) then return end
+    if not panic and (R.amExtracting() or S.decodingActive) then return end
     if panic and S.encounterActive then panicT += dt elseif not panic then panicT = 0 end
     if panicT >= RUN_PANIC or startT and now - startT >= (gourdy and RUN_GOURDY or RUN) then
         if not othersHave() then done = true; finish(root); return end
@@ -26920,7 +26920,7 @@ local function step()
         yielded, S.encounterActive, startT = false, true, startT or now
         local first = lastT == 0
         local off = (t.at.Position - root.Position) * Vector3.new(1, 0, 1)
-        if first or now - lastT >= PAUSE or now - lastT > 0.1 and (off.Magnitude > LOOK.FOLLOW or S.elevTenNear and S.elevTenNear(root.Position)) then
+        if first or now - lastT >= PAUSE or now - lastT > 0.1 and (off.Magnitude > LOOK.FOLLOW or S.tendrilAtLift and S.tendrilAtLift(root.Position)) then
             above(t)
             lastT = tick()
             if first then since = lastT end
@@ -26954,7 +26954,7 @@ function _G.Additionals.encounter()
     for _, e in ipairs(S.twistedsNow()) do if chasesMe(e.m) then been[e.m] = true end end
     if not nearest(prospects(true), root, been) and not nextBait(root) then say("No Twisteds Found.", true); return end
     manual = true
-    regSpawn(function()
+    noteTask(function()
         local bait
         local home, till = root.CFrame, tick() + 5
         local function look() for _, e in ipairs(S.twistedsNow()) do if not been[e.m] and chasesMe(e.m) then been[e.m] = true; count += 1 end end end
@@ -26982,14 +26982,14 @@ function _G.Additionals.encounter()
         rest()
         if me() == root and bait and (home.Position - bait).Magnitude < 45 then shelter(root)
         elseif me() == root then
-            R.TpTo(root, home)
+            R.warpTo(root, home)
         end
         if not ok then S.Core.report("encounter", err) end
         if count > 0 then say("Encountered " .. count .. (count == 1 and " twisted." or " twisteds."), false, Color3.fromRGB(120, 255, 140)) end
     end)
 end
 S.distractBoot = function(E)
-    local S, R, meet, plr, Plrs, ui, IsPanicActive = E.S, E.R, E.meet, E.plr, E.Plrs, E.ui, E.IsPanicActive
+    local S, R, meet, plr, Plrs, ui, panicRunning = E.S, E.R, E.meet, E.plr, E.Plrs, E.ui, E.panicRunning
     local chasesMe, roofAbove, astroAsleep = E.chasingMe, E.ceiling, E.sleepingAstro
     local RunSvc, Http = game:GetService("RunService"), game:GetService("HttpService")
     local hubNow = _G.P1
@@ -27018,10 +27018,10 @@ S.distractBoot = function(E)
         table.clear(cut)
     end
     local function rescued() return _q.GetAttribute(plr, "isBeingTeleported") == true end
-    local function iceFloor() return (S.iceFloor or S.icedOver)() == true end
+    local function iceFloor() return (S.iceFloor or S.floorIsFrozen)() == true end
     local function iced()
         local ch = plr.Character
-        return ch ~= nil and (_q.GetAttribute(ch, "IceSkatingMode") == true or S.icedOver() == true)
+        return ch ~= nil and (_q.GetAttribute(ch, "IceSkatingMode") == true or S.floorIsFrozen() == true)
     end
     local function hopTime()
         local ok, ping = pcall(function() return plr:GetNetworkPing() end)
@@ -27036,8 +27036,8 @@ S.distractBoot = function(E)
         return floorSays
     end
     local function sky()
-        local ep = S.emergencyBasePart()
-        return ep and S.panicHideCF(ep).Position
+        local ep = S.backupFloorPart()
+        return ep and S.panicSpotPoint(ep).Position
     end
     local function body()
         local ch = plr.Character
@@ -27176,7 +27176,7 @@ S.distractBoot = function(E)
         S.Core.World.watch("attacks", { match = function(n) return (GRAB[n] or HAZARD[n] or RINGS[n] or n:find("^Bobette.*Ring")) ~= nil end }, track, true)
     else
         hazardConn = workspace.DescendantAdded:Connect(function(d) pcall(track, d) end)
-        pcall(_G.TrackConn, hazardConn)
+        pcall(_G.holdLink, hazardConn)
         for _, d in ipairs(_q.FindFirstChild(workspace, "CurrentRoom") and _q.GetDescendants(workspace.CurrentRoom) or {}) do track(d) end
     end
     D.hazards = function()
@@ -27185,7 +27185,7 @@ S.distractBoot = function(E)
             if not _q.IsDescendantOf(d, workspace) then hazards[d] = nil
             elseif not GRAB[d.Name] then
                 local h, model = HAZARD[d.Name], _q.IsA(d, "Model")
-                if h or not model and not (S.threatGone and S.threatGone(d)) then
+                if h or not model and not (S.dangerIsOver and S.dangerIsOver(d)) then
                     list[#list + 1] = { name = d.Name, at = model and _q.GetPivot(d).Position or d.Position, r = h and h[1] or math.max(d.Size.X, d.Size.Z) / 2 + 3 }
                 end
             end
@@ -27205,7 +27205,7 @@ S.distractBoot = function(E)
                     local k, half = zone.CFrame:PointToObjectSpace(at), zone.Size / 2
                     if math.abs(k.X) < half.X + 5 and math.abs(k.Y) < half.Y + 5 and math.abs(k.Z) < half.Z + 5 then return true end
                 elseif h then reach, top = h[1], h[2]
-                elseif not model and not (S.threatGone and S.threatGone(d)) then reach, top = math.max(d.Size.X, d.Size.Y, d.Size.Z) / 2 + 6, 30 end
+                elseif not model and not (S.dangerIsOver and S.dangerIsOver(d)) then reach, top = math.max(d.Size.X, d.Size.Y, d.Size.Z) / 2 + 6, 30 end
                 if reach and Vector2.new(at.X - pos.X, at.Z - pos.Z).Magnitude < reach and at.Y < pos.Y + top and at.Y > pos.Y - 60 then return true end
             end
         end
@@ -27409,7 +27409,7 @@ S.distractBoot = function(E)
     local function wanted(m)
         if SKIP[m.Name] or m.Name:find("^Razzle") then return false end
         local cfg = R.mons[m.Name]
-        if cfg and cfg.isGrab or not cfg and not R.iumo(m) then return false end
+        if cfg and cfg.isGrab or not cfg and not R.isUnknownTwisted(m) then return false end
         if m.Name == "GlistenMonster" and not (_q.GetAttribute(m, "GlistenActivated") == true and _q.GetAttribute(m, "GlistenInitialized") == true) then return false end
         if m.Name == "GourdyMonster" then
             local g = _q.FindFirstChild(m, "GourdyState")
@@ -27577,7 +27577,7 @@ S.distractBoot = function(E)
             end
         end
         local snowman, mound = nil, nil
-        if iceFloor() then snowman, mound = S.snowSite() end
+        if iceFloor() then snowman, mound = S.snowmanPlace() end
         if snowman then check(snowman, mound.Position, tonumber(_q.GetAttribute(snowman, S.SNOW.builtAttr)) or 0, 0.001, false) end
         for q in pairs(guards) do if not seen[q] then guards[q] = nil end end
         local top = 0
@@ -27738,7 +27738,7 @@ S.distractBoot = function(E)
             end
         end
         if iceFloor() then
-            local _, mound = S.snowSite()
+            local _, mound = S.snowmanPlace()
             if mound then gens[#gens + 1] = mound.Position end
         end
         if backAt and not iced() then gens[#gens + 1] = backAt end
@@ -27998,10 +27998,10 @@ S.distractBoot = function(E)
             if not best or d > bestD then best, bestD = at, d end
         end
         for _, m in ipairs(S.fakeElevModels()) do
-            local b = not S.labElevBlocked(m) and (_q.FindFirstChild(m, "Base", true) or _q.FindFirstChild(m, "Floor", true))
+            local b = not S.labLiftShut(m) and (_q.FindFirstChild(m, "Base", true) or _q.FindFirstChild(m, "Floor", true))
             if b and _q.IsA(b, "BasePart") then try(clearOn(b, root), 10) end
         end
-        local real = S.realElevBase()
+        local real = S.trueLiftFloor()
         if real then try(clearOn(real, root), 0) end
         return best
     end
@@ -28046,9 +28046,9 @@ S.distractBoot = function(E)
     end
 
     local function panicHome()
-        if not IsPanicActive() then return false end
+        if not panicRunning() then return false end
         local i = _q.FindFirstChild(workspace, "Info")
-        local timer, base = i and _q.FindFirstChild(i, "PanicTimer"), S.realElevBase()
+        local timer, base = i and _q.FindFirstChild(i, "PanicTimer"), S.trueLiftFloor()
         if timer and _q.IsA(timer, "NumberValue") and timer.Value <= 14 then return true end
         if not base then return true end
         for _, o in ipairs(others()) do if not R.ibb(base, o.pos) then return false end end
@@ -28060,7 +28060,7 @@ S.distractBoot = function(E)
         if not body() then return false, "dead" end
         if not floorOn() then return false, "between floors" end
         if panicHome() then return false, "panic" end
-        if R.IDec and R.IDec() then return false, "you are extracting" end
+        if R.amExtracting and R.amExtracting() then return false, "you are extracting" end
         if os.clock() < (D.pauseUntil or 0) then return false, D.why end
         if floorNote().off then return false, "this floor puts you back" end
         if not S.hideOnly and #targets() == 0 and not (#team > 1 and D.total > 0) then return false, "nobody to distract" end
@@ -29430,8 +29430,8 @@ S.distractBoot = function(E)
     end
 
     local function stand(all, root, home)
-        if IsPanicActive() then
-            local real = S.realElevBase()
+        if panicRunning() then
+            local real = S.trueLiftFloor()
             if real then return clearOn(real, root), false end
         end
         local exit = S.hideExit
@@ -29482,7 +29482,7 @@ S.distractBoot = function(E)
             end
         end)
         local eye, eyeAt, aim = root.Position, os.clock(), nil
-        local cam = S.camHold and S.camHold(ch, root, hum, function()
+        local cam = S.takeCamera and S.takeCamera(ch, root, hum, function()
             local now = os.clock()
             local dt = math.min(now - eyeAt, 0.1)
             eyeAt = now
@@ -29588,7 +29588,7 @@ S.distractBoot = function(E)
         S.distractBusy = false
         uncut()
         hurt:Disconnect()
-        if cam then pcall(S.camRelease, cam) end
+        if cam then pcall(S.giveCameraBack, cam) end
         S.machineFalling = false
         if ok then D.crashes = 0
         else
@@ -29602,7 +29602,7 @@ S.distractBoot = function(E)
         end
     end
 
-    S.regGame(function()
+    S.noteGameLink(function()
         while S.distractBusy and current() do task.wait() end
         local told
         while current() do
@@ -29615,12 +29615,12 @@ S.distractBoot = function(E)
             end
             if S.autoDistract then D.wasOn = true end
             local _, me = body()
-            local real = why == "panic" and S.realElevBase()
+            local real = why == "panic" and S.trueLiftFloor()
             if D.iceAway and os.clock() >= D.iceAway then
                 D.iceAway = os.clock() < (D.pauseUntil or 0) and os.clock() + 1.2 or nil
-                if D.iceAway and me and floorOn() and iced() and S.icedHop and why ~= "panic" and me.Position.Y < 300 and nearest(allTwisteds(), me.Position) < 80
+                if D.iceAway and me and floorOn() and iced() and S.hopOverIce and why ~= "panic" and me.Position.Y < 300 and nearest(allTwisteds(), me.Position) < 80
                     and not (S.machineFalling or S.elevGoBusy or S.elevEscapeBusy) then
-                    pcall(S.icedHop, me)
+                    pcall(S.hopOverIce, me)
                 end
             end
             if real and me and floorOn() and not R.ibb(real, me.Position) and os.clock() >= (D.pauseUntil or 0)
@@ -29653,7 +29653,7 @@ S.distractBoot = function(E)
         if hazardConn then hazardConn:Disconnect() else S.Core.World.unwatch("attacks") end
     end)
 end
-S.distractEnv = { S = S, R = R, meet = meet, plr = plr, Plrs = Plrs, ui = ui, IsPanicActive = IsPanicActive,
+S.distractEnv = { S = S, R = R, meet = meet, plr = plr, Plrs = Plrs, ui = ui, panicRunning = panicRunning,
     chasingMe = chasesMe, ceiling = roofAbove, sleepingAstro = astroAsleep }
 S.distractBoot(S.distractEnv)
 S.roamBoot = function(E)
@@ -29769,7 +29769,7 @@ S.roamBoot = function(E)
         end
         return room, quiet, len
     end
-    local function segDist(a, b, p)
+    local function distanceToLine(a, b, p)
         local v, w = flat(b - a), flat(p - a)
         local l = v:Dot(v)
         if l < 1e-4 then return w.Magnitude end
@@ -29778,7 +29778,7 @@ S.roamBoot = function(E)
     local function rejoin(pts, at)
         local bi, bd = 2, math.huge
         for k = 1, math.min(#pts - 1, 6) do
-            local d = segDist(pts[k], pts[k + 1], at)
+            local d = distanceToLine(pts[k], pts[k + 1], at)
             if d < bd - 0.5 then bi, bd = k + 1, d end
         end
         return bi
@@ -30072,7 +30072,7 @@ S.roamBoot = function(E)
                 local x = e.x
                 local cn, budget, hot = s.c[i], s.b[i], s.h[i]
                 if x.still then
-                    local gap = segDist(s.k and g.at[s.k] or me, at, x.at) - x.reach
+                    local gap = distanceToLine(s.k and g.at[s.k] or me, at, x.at) - x.reach
                     if s.k or gap < x.d - x.reach - 1 then o.room = math.min(o.room, gap) end
                 elseif hot then
                     f = f or field(g, k)
@@ -30096,7 +30096,7 @@ S.roamBoot = function(E)
                     o.room = math.min(o.room, gap - need)
                 else
                     local q = x.at + x.vel * math.min(t, 3)
-                    local gap = segDist(s.k and g.at[s.k] or me, at, q)
+                    local gap = distanceToLine(s.k and g.at[s.k] or me, at, q)
                     o.quiet = math.min(o.quiet, gap - x.notice)
                     if gap < x.notice then hot = true; budget = 0; if gap < x.reach then o.room = math.min(o.room, gap - x.reach) end end
                 end
@@ -30560,10 +30560,10 @@ S.masteryBoot = function(E)
         if root and hum and hum.Health > 0 and ch.Parent and ch.Parent.Name == "InGamePlayers" then return ch, root, hum end
     end
     local function rescued() return _q.GetAttribute(plr, "isBeingTeleported") == true end
-    local function panic() return S.IsPanicActive ~= nil and S.IsPanicActive() == true end
+    local function panic() return S.panicRunning ~= nil and S.panicRunning() == true end
     local function nearest(at)
         local best, who = math.huge, nil
-        local f = S.roomChild("Monsters")
+        local f = S.inRoom("Monsters")
         for _, m in ipairs(f and _q.GetChildren(f) or {}) do
             if _q.IsA(m, "Model") and m.PrimaryPart then
                 local d = (m.PrimaryPart.Position - at).Magnitude
@@ -30595,7 +30595,7 @@ S.masteryBoot = function(E)
         local cd, a = cooldown(ch)
         local cost = a and _q.FindFirstChild(a, "AbilityCost")
         local masked, slot = false, false
-        pcall(function() local eff, own, pend = _G.EffToon(); masked = pend or (eff ~= "" and eff ~= own) end)
+        pcall(function() local eff, own, pend = _G.countingToon(); masked = pend or (eff ~= "" and eff ~= own) end)
         local inv = _q.FindFirstChild(ch, "Inventory")
         for _, v in ipairs(inv and _q.GetChildren(inv) or {}) do if _q.IsA(v, "ValueBase") and (v.Value == "" or v.Value == "None" or v.Value == nil) then slot = true end end
         local tapes = 0
@@ -30625,8 +30625,8 @@ S.masteryBoot = function(E)
     local function hidden() return S.hideOnly == true and S.distractBusy == true and M.since ~= nil and S.distract.rounds > M.since end
     local function hide()
         if not S.hideOnly then
-            pcall(S.elevClaimPlayer)
-            pcall(S.stopDecodeNow)
+            pcall(S.liftTakesPlayer)
+            pcall(S.quitMachineNow)
             M.since = S.distract.rounds
             S.hideOnly = true
             M.mine = true
@@ -30648,7 +30648,7 @@ S.masteryBoot = function(E)
         return not S.distractBusy
     end
     M.hide, M.show, M.hidden = hide, show, hidden
-    local function doorRoom() local b = S.realElevBase(); return b and (nearest(b.Position)) or 0 end
+    local function doorRoom() local b = S.trueLiftFloor(); return b and (nearest(b.Position)) or 0 end
     M.doorRoom = doorRoom
     local HIDE, LEAVE, CAST = 110, 80, 55
 
@@ -30685,7 +30685,7 @@ S.masteryBoot = function(E)
         return math.clamp((a and a.Value or 25) * (m and m.Value or 1), 10, 60)
     end
     local function twisteds()
-        local list, f = {}, S.roomChild("Monsters")
+        local list, f = {}, S.inRoom("Monsters")
         for _, m in ipairs(f and _q.GetChildren(f) or {}) do
             if _q.IsA(m, "Model") and (_q.FindFirstChild(m, "HumanoidRootPart") or m.PrimaryPart) then list[#list + 1] = m end
         end
@@ -30699,7 +30699,7 @@ S.masteryBoot = function(E)
         zones = ok and list or {}
         return zones
     end
-    local roam = S.roamBoot({ plr = plr, info = info, current = current, twisteds = twisteds, hazards = hazards, body = body, speed = runSpeed, boost = 1.25, elevator = function() return S.realElevBase() end })
+    local roam = S.roamBoot({ plr = plr, info = info, current = current, twisteds = twisteds, hazards = hazards, body = body, speed = runSpeed, boost = 1.25, elevator = function() return S.trueLiftFloor() end })
     M.roam = roam
     local function secondsLeft() local t = info("PanicTimer"); return tonumber(t) end
 
@@ -30712,7 +30712,7 @@ S.masteryBoot = function(E)
         if not S.hideOnly and (S.elevGoBusy or S.elevEscapeBusy or S.machineFalling) then return "Moving" end
         return nil
     end
-    local function abilityReady()
+    local function canUseAbility()
         if not M.ability or os.clock() < retryAt then return nil end
         local q, toon = quest("ActiveAbilityActivate")
         if not q or q.who == "done" then return nil, q and "ability quest done" or "no ability quest" end
@@ -30743,7 +30743,7 @@ S.masteryBoot = function(E)
             local ch, root, hum = body()
             if not root then return "dead" end
             if w then
-                local b, left = S.realElevBase(), secondsLeft()
+                local b, left = S.trueLiftFloor(), secondsLeft()
                 local d = b and (b.Position - root.Position).Magnitude or 0
                 if d > 16 and left and left < 7 + d * 1.6 / runSpeed(ch) and now - (M.lateAt or -99) > 4 then return "late" end
                 M.status = roam.status
@@ -30758,7 +30758,7 @@ S.masteryBoot = function(E)
                 local n = travelled()
                 if n and n0 and now - t0 > 25 and n > n0 then M.rate = (n - n0) / (now - t0) end
             elseif doorRoom() > HIDE and nearest(root.Position) > 45 then return "clear" end
-            local ready, whyNot = abilityReady()
+            local ready, whyNot = canUseAbility()
             if ready and not M.casting and nearest(root.Position) > CAST then
                 M.casting = true
                 task.spawn(function() pcall(M.cast, ch, root); M.casting = false end)
@@ -30772,12 +30772,12 @@ S.masteryBoot = function(E)
         end)
         if M.why == "late" then
             M.lateAt = os.clock()
-            local b, _, root = S.realElevBase(), body()
+            local b, _, root = S.trueLiftFloor(), body()
             if b and root then
                 M.status = "Little time left: going straight to the elevator"
-                pcall(S.elevClaimPlayer)
-                pcall(S.stopDecodeNow)
-                pcall(S.panicElevGo, root, S.elevFrontCF(b, b.Position + Vector3.new(0, 4, 0)))
+                pcall(S.liftTakesPlayer)
+                pcall(S.quitMachineNow)
+                pcall(S.panicRideToLift, root, S.pointBeforeLift(b, b.Position + Vector3.new(0, 4, 0)))
             end
         end
         if M.why == "error" then M.err = roam.err; M.status = "Something went wrong, trying again"; task.wait(1) end
@@ -30807,7 +30807,7 @@ S.masteryBoot = function(E)
             outside("travel")
             return
         end
-        local ready, whyNot, toon = abilityReady()
+        local ready, whyNot, toon = canUseAbility()
         if ready then
             local quick = (M.NEEDS[toon] or {}).blackout
             if farming and not quick and R.gag() then
@@ -30848,7 +30848,7 @@ S.masteryBoot = function(E)
         end
     end
     M.step = step
-    S.regGame(function()
+    S.noteGameLink(function()
         while current() do
             task.wait(0.15)
             local ok, err = pcall(step)
@@ -31120,7 +31120,7 @@ S.distractHudBoot = function(E)
             spotText.Text, spotText.TextColor3 = round and "Circling here" or D.roomMeet and "Gather here: no machines" or "Gather here", c
         end
     end
-    S.regGame(function()
+    S.noteGameLink(function()
         while _G.P1 == hubNow and S.distractHud == H do
             task.wait(0.15)
             local ok, err = pcall(H.step)
@@ -31151,7 +31151,7 @@ S.extrasBoot = function(E)
     end
     local function me() local t = team(); return t and _q.FindFirstChild(t, plr.Name) end
     local function toon()
-        local ok, eff, own, pend = pcall(function() return _G.EffToon() end)
+        local ok, eff, own, pend = pcall(function() return _G.countingToon() end)
         if ok and not pend then return eff ~= "" and eff or own end
         return nil
     end
@@ -31161,9 +31161,9 @@ S.extrasBoot = function(E)
         return c ~= nil and c.Value <= 0
     end
     local function tapes() local ok, n = pcall(function() return R.gsp() end); return ok and tonumber(n) or 0 end
-    local function live() return info("FloorActive") == true and not (S.IsPanicActive and S.IsPanicActive() == true) end
-    local function monsters() local f = S.roomChild("Monsters"); return f and _q.GetChildren(f) or {} end
-    local function machines() local f = S.roomChild("Generators"); return f and _q.GetChildren(f) or {} end
+    local function live() return info("FloorActive") == true and not (S.panicRunning and S.panicRunning() == true) end
+    local function monsters() local f = S.inRoom("Monsters"); return f and _q.GetChildren(f) or {} end
+    local function machines() local f = S.inRoom("Generators"); return f and _q.GetChildren(f) or {} end
     local function stat(m, n) local s = _q.FindFirstChild(m, "Stats"); local v = s and _q.FindFirstChild(s, n); return v and v.Value end
     local function open(m) return _q.IsA(m, "Model") and m.Parent ~= nil and stat(m, "Completed") == false end
     local function room(at, except)
@@ -31183,22 +31183,22 @@ S.extrasBoot = function(E)
         local root, hum = body(ch)
         if not root then return false, "no body" end
         if S.autoDistract or S.distractBusy then return false, "Auto Distract is on" end
-        if S.escapeNow() or S.elevMoving() then return false, "moving" end
+        if S.getAwayNow() or S.liftIsMoving() then return false, "moving" end
         if room(at, free) < SAFE then return false, "a Twisted is too near" end
         local done = false
         local ok, res = S.Core.Move.with(name, S.Core.Move.PRIO.errand, seconds + 2, function(t)
             local home, hp = root.CFrame, hum.Health
             S.collectBusy = true
-            pcall(S.stopDecodeNow)
+            pcall(S.quitMachineNow)
             if not here then kit.go(root, CFrame.new(at)) end
             local t0 = os.clock()
             while current() and t.mine() and os.clock() - t0 < seconds do
                 task.wait(0.05)
                 if not body(ch) or hum.Health < hp then break end
-                if not live() or S.escapeNow() or S.elevMoving() or room(root.Position, free) < SAFE * 0.7 then break end
+                if not live() or S.getAwayNow() or S.liftIsMoving() or room(root.Position, free) < SAFE * 0.7 then break end
                 if stay(os.clock() - t0, root) then done = true; break end
             end
-            if not here and t.mine() and body(ch) and not S.escapeNow() and not S.elevMoving() and room(home.Position) >= SAFE * 0.7 then kit.go(root, home) end
+            if not here and t.mine() and body(ch) and not S.getAwayNow() and not S.liftIsMoving() and room(home.Position) >= SAFE * 0.7 then kit.go(root, home) end
             return true
         end)
         if S.collectBusy then S.collectBusy = false end
@@ -31417,7 +31417,7 @@ S.extrasBoot = function(E)
     local function sees(part, mine, m)
         local list = { m, plr.Character }
         local t = team(); if t then list[#list + 1] = t end
-        for _, k in ipairs({ "Monsters", "Generators" }) do local f = S.roomChild(k); if f then list[#list + 1] = f end end
+        for _, k in ipairs({ "Monsters", "Generators" }) do local f = S.inRoom(k); if f then list[#list + 1] = f end end
         ray.FilterDescendantsInstances = list
         return _q.Raycast(workspace, part.Position, mine.Position - part.Position, ray) == nil
     end
@@ -31545,7 +31545,7 @@ S.extrasBoot = function(E)
         local t0 = os.clock()
         S.buyWalking = true
         while current() and X.dessaBuy and body(ch) and os.clock() - t0 < 5 and (root.Position - pos).Magnitude > math.max(best.prompt.MaxActivationDistance - 1.5, 3) do
-            if S.escapeNow() then break end
+            if S.getAwayNow() then break end
             hum:MoveTo(pos)
             task.wait(0.15)
         end
@@ -31852,7 +31852,7 @@ S.espxBoot = function(E)
             else E.icon(f, "package", 20, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ImageColor3 = c }) end
         end
         if X.itemNames then
-            label(b, { Position = UDim2.fromOffset(0, X.itemIcons and 36 or 10), Size = UDim2.new(1, 0, 0, 14), Text = S.itemDisplayName(it.Name), TextColor3 = c:Lerp(WHITE, 0.4) })
+            label(b, { Position = UDim2.fromOffset(0, X.itemIcons and 36 or 10), Size = UDim2.new(1, 0, 0, 14), Text = S.itemTitle(it.Name), TextColor3 = c:Lerp(WHITE, 0.4) })
         end
         return { all = { bb } }
     end
@@ -31989,7 +31989,7 @@ S.espxBoot = function(E)
         for k in pairs(list) do if not on or not want[k] or not k.Parent then drop(list, k) end end
         if on then for k in pairs(want) do if not list[k] then list[k] = make(k) end end end
     end
-    local function kids(name) local f = S.roomChild and S.roomChild(name); return f and _q.GetChildren(f) or {} end
+    local function kids(name) local f = S.inRoom and S.inRoom(name); return f and _q.GetChildren(f) or {} end
     local lookKey = ""
     local function look()
         local T = V.tags
@@ -32188,7 +32188,7 @@ S.exWalkBoot = function(E)
     local ray = RaycastParams.new()
     ray.FilterType, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
     local UP = Vector3.new(0, 1, 0)
-    local function monsters() local f = S.roomChild and S.roomChild("Monsters"); return f and _q.GetChildren(f) or {} end
+    local function monsters() local f = S.inRoom and S.inRoom("Monsters"); return f and _q.GetChildren(f) or {} end
     local function look(ch)
         local list = { ch }
         for _, o in ipairs({ _q.FindFirstChild(workspace, "InGamePlayers") or false, R.vf or false }) do if o then list[#list + 1] = o end end
@@ -32220,20 +32220,20 @@ S.exWalkBoot = function(E)
     local function spotted()
         for _, m in ipairs(monsters()) do
             local cv = _q.FindFirstChild(m, "ChasingValue")
-            if cv and _q.IsA(cv, "ObjectValue") and cv.Value ~= nil and S.isMe(cv.Value) then return true end
+            if cv and _q.IsA(cv, "ObjectValue") and cv.Value ~= nil and S.isLocalPerson(cv.Value) then return true end
         end
         return false
     end
     A.spotted = spotted
     local function manual() return not (S.autoEnabled or S.autoDistract or S.distractBusy) end
-    local function hiding() return S.shActive or S.shTeleporting or S.shBusy and S.shBusy() or S.elevMoving and S.elevMoving() end
+    local function hiding() return S.shActive or S.shTeleporting or S.hideIsBusy and S.hideIsBusy() or S.liftIsMoving and S.liftIsMoving() end
     local walk, landing = nil, false
     local function far(w) return (w.at - w.home).Magnitude >= 6 end
     local function land(w, stop)
         if landing then return end
         landing = true
         local ok, err = pcall(function()
-            if stop then S.stopDecodeNow() end
+            if stop then S.quitMachineNow() end
             local root, hum = w.root, w.hum
             local t0 = os.clock()
             while root.Parent and root.Anchored and os.clock() - t0 < 1 do task.wait() end
@@ -32292,7 +32292,7 @@ S.exWalkBoot = function(E)
         end
         if not landing and far(w) and manual() and spotted() then task.spawn(land, w, true) end
     end
-    _G.TrackConn(game:GetService("RunService").Heartbeat:Connect(function(dt)
+    _G.holdLink(game:GetService("RunService").Heartbeat:Connect(function(dt)
         if not current() then return end
         local ok, err = pcall(A.frame, dt)
         if not ok then walk = nil; S.Core.report("extraction walk", err) end
@@ -32312,7 +32312,7 @@ S.cagesBoot = function(E)
     local function info(name) local i = _q.FindFirstChild(workspace, "Info"); local v = i and _q.FindFirstChild(i, name); return v and _q.IsA(v, "ValueBase") and v.Value or nil end
     local function flat(a, b) return Vector2.new(a.X - b.X, a.Z - b.Z).Magnitude end
     local function rooms() local cr = _q.FindFirstChild(workspace, "CurrentRoom"); return cr and _q.GetChildren(cr) or {} end
-    local function labs() return S.isLabsRun() or _q.GetAttribute(workspace, "Labs") == true end
+    local function labs() return S.runIsInLabs() or _q.GetAttribute(workspace, "Labs") == true end
 
     local goal, goalT, goalLabel = nil, -99, nil
     local function says(t)
@@ -32537,7 +32537,7 @@ S.cagesBoot = function(E)
     end
     local function step()
         if not on() then if S.cageJob or C.claimed then stop("off") end C.why = "off" return end
-        if not labs() or info("FloorActive") ~= true or S.IsPanicActive and S.IsPanicActive() then if S.cageJob or S.dessaBusy then stop("no cage floor") end C.why = "no cage floor" return end
+        if not labs() or info("FloorActive") ~= true or S.panicRunning and S.panicRunning() then if S.cageJob or S.dessaBusy then stop("no cage floor") end C.why = "no cage floor" return end
         local text = objective()
         local all = cages(text ~= nil)
         if #all == 0 then if S.cageJob or S.dessaBusy then stop("no cage floor") end C.why = "no cage floor" return end
@@ -32589,10 +32589,10 @@ S.cagesBoot = function(E)
             job = { m = pick_.x.m, h = pick_.x.h, cage = pick_.c.o, at = pick_.c.at + Vector3.new(0, 0.5, 0), t0 = tick(), farm = S.autoDistract ~= true, anchored = pick_.x.h.Anchored, wasFull = pick_.c.state == "full" }
             if S.nearlyDone and S.nearlyDone() and not S.distractBusy then C.why = "finishing the machine first" return end
             S.dessaBusy, S.dessaClaimT, C.claimed = true, tick() + 1.5, true
-            if S.shBusy and S.shBusy() and not S.distractBusy then
+            if S.hideIsBusy and S.hideIsBusy() and not S.distractBusy then
                 C.waitT = C.waitT or tick()
                 C.why = "leaving the hiding place"
-                if S.shActive and not S.shExiting and S.safeHideExit then task.spawn(S.safeHideExit, tick() - C.waitT > 6) end
+                if S.shActive and not S.shExiting and S.comeOutOfHiding then task.spawn(S.comeOutOfHiding, tick() - C.waitT > 6) end
                 return
             end
             C.waitT = nil
@@ -32605,7 +32605,7 @@ S.cagesBoot = function(E)
         S.dessaBusy, S.dessaClaimT, C.claimed = true, tick() + 1.5, true
         C.why = ("leading %s, %.0f studs to go"):format(plain(job.m.Name), flat(job.h.Position, job.at))
     end
-    S.regGame(function()
+    S.noteGameLink(function()
         while S.Cages == C and _G.P1 == hubNow do
             local ok, err = pcall(step)
             if not ok then
@@ -32902,7 +32902,7 @@ S.planHudBoot = function(E)
     end
     function H.on()
         local v = S.floorRuns and S.floorRuns()
-        return S.X.farmPlan ~= false and S.autoEnabled == true and not S.autoDistract and v == true and S.Plan ~= nil and not S.IsPanicActive()
+        return S.X.farmPlan ~= false and S.autoEnabled == true and not S.autoDistract and v == true and S.Plan ~= nil and not S.panicRunning()
     end
     function H.step()
         local ch = plr.Character
@@ -32911,7 +32911,7 @@ S.planHudBoot = function(E)
         if not (gui and gui.Parent) then clear(); build() end
         local list, left = S.Plan.view()
         local stops, all = S.Sweep and S.Sweep.now, 0
-        for _, g in ipairs(S.shAllGens and S.shAllGens() or {}) do if g.Parent then all += 1 end end
+        for _, g in ipairs(S.hideMachines and S.hideMachines() or {}) do if g.Parent then all += 1 end end
         local working = list[1] ~= nil and R.gag() == list[1].gen
         local M = S.monitor or {}
         local a, colour, b = H.say(list, left or 0, M.now, M.kind, working, stops, all >= #list and all or nil)
@@ -32923,7 +32923,7 @@ S.planHudBoot = function(E)
         H.live = not H.small
         draw(H.small and {} or list, root, not H.small and stops or nil)
     end
-    S.regGame(function()
+    S.noteGameLink(function()
         while _G.P1 == hubNow and S.planHud == H do
             task.wait(S.Sweep and S.Sweep.now and 0.05 or 0.2)
             local ok, err = pcall(H.step)
@@ -32936,7 +32936,7 @@ S.planHudBoot = function(E)
         end
         pcall(clear)
     end)
-    S.regGame(function()
+    S.noteGameLink(function()
         while _G.P1 == hubNow and S.planHud == H do
             if H.live and #path > 0 then
                 game:GetService("RunService").Heartbeat:Wait()
@@ -32953,10 +32953,10 @@ _G.Part3Done = true
 end
 
 local function run(name, fn)
-  _G.TrackThread(task.spawn(function()
+  _G.holdTask(task.spawn(function()
     local ok, err = xpcall(fn, function(e) return tostring(e) .. "\n" .. debug.traceback() end)
     if not ok then _G.LoadError = name .. ": " .. err; warn("[hub] " .. _G.LoadError) end
   end))
 end
-run("part 2", part2)
-run("part 3", part3)
+run("part 2", buildMenu)
+run("part 3", buildFarm)
